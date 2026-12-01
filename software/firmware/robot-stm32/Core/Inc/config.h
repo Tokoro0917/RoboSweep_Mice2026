@@ -170,6 +170,12 @@
 /* 2 台のとき、それぞれのボールを取る機体の番号（AUTO_BALLS と同じ順）。1 台のときは全部取る */
 #define AUTO_BALL_OWNER         { 1, 0 }
 
+/* 投げたあとに見回す（サーボ2 に付けたカメラで、相手が投げ込んだボールなどを探す） */
+#define AUTO_SCAN_ENABLE        1
+#define AUTO_SCAN_LOOK_MS       600   /* 1 方向でカメラの結果を集める時間 */
+#define AUTO_CAM_AHEAD_MM       52.0f /* 見回す姿勢で、カメラが車軸より前にある距離（CAD から。要確認） */
+#define AUTO_MAX_BALLS          8     /* ねらうボールの数の上限（最初のボール + 見つけたボール） */
+
 /* もう 1 台の自律機（AUTO_ROBOT_COUNT が 2 のとき） */
 #define PEER_TIMEOUT_MS         500   /* これより長く位置が届かなければ、もう 1 台はいないものとする */
 #define AUTO_SEND_INTERVAL_MS   100   /* 自分の位置を送る間隔（変わったときはすぐ送る） */
@@ -210,6 +216,12 @@
 #define ARM_HOME_LOWER          0
 #define ARM_HOME_TIME           150
 #define ARM_HOME_WAIT_MS        1500
+
+/* 見回す: 腕を約 85° に上げ、吸着ユニットを後ろへ倒す（CAD からの推定。要確認） */
+#define ARM_SCAN_UPPER          1000
+#define ARM_SCAN_LOWER          900
+#define ARM_SCAN_TIME           75
+#define ARM_SCAN_WAIT_MS        1000
 
 /* 投げる: 構える → 待つ → 先端を振る → 少し待つ → 根元を振る */
 #define ARM_THROW_READY_UPPER   1000

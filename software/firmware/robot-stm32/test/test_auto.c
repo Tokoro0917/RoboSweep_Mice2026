@@ -33,7 +33,7 @@ uint32_t time_ms(void) { return now_ms; }
 void time_init(void) {}
 void time_delay_us(uint32_t us) { (void)us; }
 
-typedef enum { ARM_NONE, ARM_CATCH, ARM_CARRY, ARM_THROW, ARM_HOME } arm_act_t;
+typedef enum { ARM_NONE, ARM_CATCH, ARM_CARRY, ARM_THROW, ARM_HOME, ARM_SCAN } arm_act_t;
 static arm_act_t arm_last;
 static uint32_t arm_until;
 static int arm_start(arm_act_t a, uint32_t ms) {
@@ -51,14 +51,17 @@ static int throw_ok(void);
 static int catches, bad_catch, bad_throw;
 static int pushed;   /* ボールを押してもよいことにした迷路の数 */
 static int blocked_ok;   /* もう 1 台が唯一の道をふさいでいて、待ち続けた迷路の数 */
+static int extra_got, extra_total;   /* 相手が投げ込んだボールのうち、拾って投げた数 / 置いた数 */
 static int caught[AUTO_BALL_COUNT];
 int arm_catch(void) { if (!arm_start(ARM_CATCH, 1500)) return 0; catches++;  if (!catch_ok()) bad_catch++; return 1; }
 int arm_carry(void) { return arm_start(ARM_CARRY, 1000); }
+static int scanning;   /* 腕を上げて見回す姿勢（カメラが前を向く） */
+int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; return 1; }
 static void report_throw(void);
 int arm_throw(void) { if (!arm_start(ARM_THROW, 1500)) return 0; if (!throw_ok()) { bad_throw++; report_throw(); } return 1; }
 static int homed;
 static uint32_t arm_until_home;
-int arm_home(void) { if (!arm_start(ARM_HOME, 1500)) return 0; if (!homed) arm_until_home = arm_until; homed = 1; return 1; }
+int arm_home(void) { if (!arm_start(ARM_HOME, 1500)) return 0; scanning = 0; if (!homed) arm_until_home = arm_until; homed = 1; return 1; }
 
 /*
  * ---- にせのもう 1 台 ----
@@ -80,10 +83,55 @@ int link_peer(link_peer_t *out) {
 static int sent_count;
 int link_send_self(const link_peer_t *self) { (void)self; sent_count++; return 1; }
 
+/*
+ * ---- 相手が投げ込んだボールと、にせのカメラ ----
+ * TEST_EXTRA_BALLS のとき、自分の陣地のでたらめな区画にボールを置く（機体は最初は知らない）。
+ * 見回す姿勢のとき、カメラの左右 ±30°・4 区画以内にあれば、いちばん近いものを返す
+ * （ボールは壁より高いので、壁の向こうでも上の部分が見えるとする）。
+ */
+#ifndef TEST_EXTRA_BALLS
+#define TEST_EXTRA_BALLS 0
+#endif
+#define EXTRA_MAX 4
+#ifndef CAM_DEG_ERR
+#define CAM_DEG_ERR 3.0
+#endif
+#ifndef CAM_DIST_ERR
+#define CAM_DIST_ERR 0.10
+#endif
+static int extra_n;
+static int extra_x[EXTRA_MAX], extra_y[EXTRA_MAX], extra_caught[EXTRA_MAX];
+static void field_pose(void);
+static double fx, fy, fdeg;
+static uint8_t cam_seq;
+int link_ball(link_ball_t *out) {
+	if (!scanning || now_ms < arm_until) return 0;
+	field_pose();
+	double a = fdeg * M_PI / 180.0;
+	double camx = fx + AUTO_CAM_AHEAD_MM * cos(a), camy = fy + AUTO_CAM_AHEAD_MM * sin(a);
+	int best = -1; double bd = 1e9, bdeg = 0;
+	for (int i = 0; i < extra_n; i++) {
+		if (extra_caught[i]) continue;
+		double bx = (extra_x[i] + 0.5) * CELL_MM - camx, by = (extra_y[i] + 0.5) * CELL_MM - camy;
+		double d = hypot(bx, by);
+		double deg = atan2(by, bx) * 180.0 / M_PI - fdeg;
+		deg -= 360.0 * floor((deg + 180.0) / 360.0);
+		if (fabs(deg) > 30.0 || d > 4 * CELL_MM) continue;
+		if (d < bd) { bd = d; best = i; bdeg = deg; }
+	}
+	out->found = best >= 0;
+	/* カメラの誤差: 向き ±CAM_DEG_ERR°、距離 ±CAM_DIST_ERR（割合） */
+	double ed = ((rand() % 2001) / 1000.0 - 1.0) * CAM_DEG_ERR;
+	double er = 1.0 + ((rand() % 2001) / 1000.0 - 1.0) * CAM_DIST_ERR;
+	out->deg = (int8_t)lround(bdeg + ed);
+	out->cm = (uint8_t)(best >= 0 ? lround(bd * er / 10.0) : 0);
+	out->size = 0;
+	out->seq = cam_seq++;
+	return 1;
+}
+
 /* ---- 機体の位置（フィールドの座標 [mm]） ---- */
 static const int8_t BALLS[AUTO_BALL_COUNT][2] = AUTO_BALLS;
-static double fx, fy, fdeg;
-
 static void field_pose(void) {
 	pose_t p = motion_pose();
 	double a0 = AUTO_START_DIR * 90.0 * M_PI / 180.0;
@@ -112,6 +160,13 @@ static int catch_ok(void) {
 		if (fabs(bx - cx) < 20 && fabs(by - cy) < 20 && fabs(fdeg - lround(fdeg / 90.0) * 90.0) < 2) {
 			if (caught[i]) return 0;   /* 同じボールを 2 回つかもうとした */
 			caught[i] = 1;
+			return 1;
+		}
+	}
+	for (int i = 0; i < extra_n; i++) {
+		double cx = (extra_x[i] + 0.5) * CELL_MM, cy = (extra_y[i] + 0.5) * CELL_MM;
+		if (fabs(bx - cx) < 20 && fabs(by - cy) < 20 && !extra_caught[i]) {
+			extra_caught[i] = 1;
 			return 1;
 		}
 	}
@@ -223,6 +278,18 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	reset_sim();
 	peer_on = 0;
 	peer_entered = 0;
+	scanning = 0;
+	extra_n = 0;
+	for (int i = 0; i < TEST_EXTRA_BALLS && i < EXTRA_MAX; i++) {
+		int x, y, ok;
+		do {
+			x = rand() % MAZE_SIZE; y = rand() % MAZE_SIZE;
+			ok = ours[x][y] && !(x == AUTO_START_X && y == AUTO_START_Y);
+			for (int j = 0; j < AUTO_BALL_COUNT; j++) if (BALLS[j][0] == x && BALLS[j][1] == y) ok = 0;
+			for (int j = 0; j < extra_n; j++) if (extra_x[j] == x && extra_y[j] == y) ok = 0;
+		} while (!ok);
+		extra_x[extra_n] = x; extra_y[extra_n] = y; extra_caught[extra_n] = 0; extra_n++;
+	}
 #ifdef TEST_PEER
 	{
 		/* 自分のボールのうち最初のものへの道の、4 区画目に置く（ボールの区画のすぐ隣は避ける） */
@@ -263,6 +330,9 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 			for (int i = 0; i < AUTO_BALL_COUNT; i++)
 				if (BALLS[i][0] == x && BALLS[i][1] == y && !caught[i] && maze_avoided((cell_t){ BALLS[i][0], BALLS[i][1] }))
 					{ FAIL("迷路 %u: ボールの区画 (%d,%d) に入った", seed, x, y); return; }
+			for (int i = 0; i < extra_n; i++)
+				if (extra_x[i] == x && extra_y[i] == y && !extra_caught[i] && maze_avoided((cell_t){ (int8_t)x, (int8_t)y }))
+					{ FAIL("迷路 %u: 見つけたボールの区画 (%d,%d) に入った", seed, x, y); return; }
 			px = x; py = y;
 		}
 		for (int i = 0; i < AUTO_BALL_COUNT; i++)
@@ -290,7 +360,11 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		static const uint8_t owner[AUTO_BALL_COUNT] = AUTO_BALL_OWNER;
 		int mine = 0;
 		for (int i = 0; i < AUTO_BALL_COUNT; i++) if (AUTO_ROBOT_COUNT < 2 || owner[i] == AUTO_ROBOT_ID) mine++;
-		if (auto_throw_count() != mine) { FAIL("迷路 %u: 投げた数が %d（%d 個のはず）", seed, auto_throw_count(), mine); return; }
+		int extra = 0;
+		for (int i = 0; i < extra_n; i++) extra += extra_caught[i];
+		extra_got += extra;
+		extra_total += extra_n;
+		if (auto_throw_count() != mine + extra) { FAIL("迷路 %u: 投げた数が %d（%d 個のはず）", seed, auto_throw_count(), mine + extra); return; }
 	}
 	(*done)++;
 	*total_ms += now_ms - GATE_OPEN_MS;
@@ -313,6 +387,7 @@ int main(void) {
 	printf("迷路 %d 個: 全部投げて終わった %d（うち、ボールの区画を通らないと投げる場所に行けなかった %d）", TRIALS, done, pushed);
 	if (done) printf("（ゲートが開いてから平均 %.0f 秒）", (double)total / done / 1000.0);
 	if (blocked_ok) printf("、もう 1 台が唯一の道をふさいでいて待ち続けた %d", blocked_ok);
+	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個", extra_total, extra_got);
 	printf("\n");
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);
 	return failures ? 1 : 0;
