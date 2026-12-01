@@ -1,6 +1,6 @@
 /*
  * maze.c を PC 上で動かすテスト。
- *   make -C test     （software/firmware/MySWEEP1 で実行）
+ *   make -C test     （software/firmware/robot-stm32 で実行）
  *
  * でたらめな迷路（中心について点対称に 2 つの陣地に分かれる）を作り、
  * にせの機体を走らせて次を確かめる。

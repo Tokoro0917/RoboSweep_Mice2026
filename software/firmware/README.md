@@ -1,8 +1,14 @@
 # ファームウェア
 
-## `MySWEEP1/` — 機体のプログラム（STM32）
+| フォルダ | 内容 | 開くソフト |
+| --- | --- | --- |
+| `robot-stm32/` | 機体のプログラム（STM32） | VS Code |
+| `robot-receiver/` | 機体に載せる受信用 ESP32 | Arduino IDE |
+| `remote-controller/` | リモコン（ESP32） | Arduino IDE |
 
-DOM-SWEEP 基板の STM32F446 で動くプログラムです。**STM32CubeIDE** で開きます。
+## `robot-stm32/` — 機体のプログラム（STM32）
+
+DOM-SWEEP 基板の STM32F446 で動くプログラムです。**VS Code** で開発します。ピンの設定ファイル（`.ioc`）とできるプログラムの名前は `MySWEEP1` です。
 
 リモコンで走行・アーム・吸引ファンを動かせます。自律走行で使う関数（1区画進む、その場で回る、壁の判定）も入っています。
 
@@ -19,23 +25,21 @@ DOM-SWEEP 基板の STM32F446 で動くプログラムです。**STM32CubeIDE** 
 
 プログラムの構成、ピンの割り当て、通信の形式は [機体の仕様書](../../docs/machine-spec.md) にまとめてあります。調整する値（速度・しきい値・アームの角度など）は、すべて `Core/Inc/config.h` にあります。
 
-### 開き方
+### 開発のしかた
 
-1. STM32CubeIDE で「File → Import → Existing Projects into Workspace」を選び、`MySWEEP1` フォルダを指定する
-2. ビルドすると `Debug/` フォルダができます（Git には入りません）
-3. デバッグ設定（`.launch`）は各自の PC で作ってください（Git には入りません）
+**VS Code** でビルド・書き込み・デバッグします。準備のしかたと使い方は [VS Code で機体のプログラムを開発する](../../docs/vscode-setup.md) にまとめてあります。
 
-STM32CubeIDE がなくても、`arm-none-eabi-gcc` があればビルドできます。
-
-```bash
-cd software/firmware/MySWEEP1
-make
-```
+| やりたいこと | VS Code での操作 |
+| --- | --- |
+| ビルドして書き込み | `Ctrl+Shift+B`（タスク「STM32: 書き込み（ST-LINK）」） |
+| ビルドだけ | 「ターミナル → タスクの実行」→「STM32: ビルド」 |
+| デバッグ | `F5`（ビルド → 書き込みのあと、`main` で止まる） |
+| PC でテスト | 「ターミナル → タスクの実行」→「STM32: PC でテスト（走行の計算・壁の補正）」 |
 
 走行の計算（`ctl_motion.c`）、壁を見た補正（`ctl_wall.c`）、迷路の地図と道順（`maze.c`）、自律走行（`app_auto.c`）は、PC 上でテストできます。
 
 ```bash
-make -C software/firmware/MySWEEP1/test
+make -C software/firmware/robot-stm32/test
 ```
 
 - `test_maze`: でたらめな迷路 2000 個で、ボールの区画と投げる場所まで行けるかを確かめる
@@ -58,8 +62,8 @@ make -C software/firmware/MySWEEP1/test
 最終的には 2 台とも自律機にします。`AUTO_ROBOT_COUNT` を 2 にし、1 台目は `AUTO_ROBOT_ID` を 0、2 台目は 1 にして書き込むと、スタート位置とボールを 1 個ずつ分けます。2 台は ESP32 どうしで「今いる区画」と「次に入る区画」を伝え合い、もう 1 台がいる区画には入りません。
 - 待っても空かないとき、または正面同士で向き合ったときは、番号の大きい機体が回り道をします。回り道がなければ下がって道をゆずります。
 - もう 1 台を壁と見間違えないよう、もう 1 台がいる側の壁は地図に書きません。
-- 使うには、STM32 の UART4_TX（PA0、J4 の 1 番）を ESP32 の RX（D7）につなぎ、`robot_receiver.ino` を書き込みます。
-- `robot_receiver.ino` の変更は、Arduino でのビルドをまだ確かめていません。
+- 使うには、STM32 の UART4_TX（PA0、J4 の 1 番）を ESP32 の RX（D7）につなぎ、`robot-receiver.ino` を書き込みます。
+- `robot-receiver.ino` の変更は、Arduino でのビルドをまだ確かめていません。
 
 1. スタート区画で、ゲートの方を向けて置き、電源を入れる（LED_2 が点灯 = ゲート待ち）
 2. ゲートが開くと走り出す。区画ごとに止まって壁を見ながら、ボールの隣まで行く
@@ -68,7 +72,7 @@ make -C software/firmware/MySWEEP1/test
 
 > ⚠️ 実機ではまだ動かしていません。先にリモコンで、左右の向き・1 区画の距離・壁センサの値を確かめてください（Issue #7）。
 
-## `remote_controller/` — リモコン（ESP32、Arduino）
+## `remote-controller/` — リモコン（ESP32、Arduino）
 
 ボタンの状態を **ESP-NOW** で機体に送るリモコンのプログラムです。Arduino IDE で開きます。
 
@@ -76,7 +80,7 @@ make -C software/firmware/MySWEEP1/test
 - 50ms ごとに送信
 - 送り先の MAC アドレスは `receiverAddress` に書きます。機体を替えたら書き換えてください
 
-## `robot_receiver/` — 機体に載せる受信用 ESP32（Arduino）
+## `robot-receiver/` — 機体に載せる受信用 ESP32（Arduino）
 
 リモコンから ESP-NOW で届いたボタンの状態を、STM32 に UART で渡すプログラムです。
 

@@ -3,18 +3,25 @@
 Thumbs.db
 desktop.ini
 
-# Editor
-.vscode/
+# Editor（.vscode/ はチームで使う 4 つだけ Git に入れる）
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
 .idea/
 *.swp
 
 # Build
 build/
+compile_commands.json
+.cache/
 .pio/
 *.o
 *.elf
 *.hex
 *.bin
+*.exe
 
 # Python
 __pycache__/
@@ -29,10 +36,13 @@ __pycache__/
 # 秘密情報
 .env
 
-# STM32CubeIDE（ビルド成果物・個人のデバッグ設定）
+# STM32CubeIDE / CubeMX（開発は VS Code で行う。CubeMX でコードを作り直すとできるファイルも入れない）
 Debug/
 Release/
 *.launch
+.project
+.cproject
+.settings/
 # KiCad（自動バックアップ・個人設定・キャッシュ）
 *-backups/
 production/backups/

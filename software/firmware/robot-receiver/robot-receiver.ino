@@ -1,9 +1,9 @@
 /*
- * robot_receiver.ino
+ * robot-receiver.ino
  *
  * 機体に載せる ESP32 のプログラム（Arduino）。
  *
- * 1. リモコン（remote_controller.ino）から ESP-NOW で届いたボタンの状態を、
+ * 1. リモコン（remote-controller.ino）から ESP-NOW で届いたボタンの状態を、
  *    1 バイトにまとめて STM32 に UART で送る。
  *      リモコン --ESP-NOW--> この ESP32 --UART 115200bps--> STM32（UART4）
  *      STM32 に送る形: 0xAA, ボタン（1 バイト）, 0x55
@@ -16,10 +16,10 @@
  * （REMOTE_MAC、ROBOT_MACS）。
  *      STM32 から届く形: 0xA5, 番号, x, y, 次の x, 次の y, 状態, チェック（XOR）
  *
- * STM32 側は software/firmware/MySWEEP1/Core/Src/drv_link.c
+ * STM32 側は software/firmware/robot-stm32/Core/Src/drv_link.c
  *
  * 起動すると、この ESP32 の MAC アドレスを USB シリアル（115200bps）に表示する。
- * その値を remote_controller.ino の receiverAddress に書くこと。
+ * その値を remote-controller.ino の receiverAddress に書くこと。
  */
 
 #include <WiFi.h>
@@ -37,7 +37,7 @@ const int PIN_UART_TX = D6;
 const int PIN_UART_RX = D7;
 const uint32_t UART_BAUD = 115200;
 
-// リモコンと同じチャンネルにする（remote_controller.ino の peerInfo.channel）
+// リモコンと同じチャンネルにする（remote-controller.ino の peerInfo.channel）
 const uint8_t WIFI_CHANNEL = 1;
 
 // リモコンから届かなくなってから、ボタンを離した扱いにするまでの時間 [ms]
@@ -50,7 +50,7 @@ const uint32_t SEND_INTERVAL_MS = 50;
 // 送ってきた相手を確かめる（ほかのチームの電波を取り違えないため）
 // MAC アドレスは、それぞれの ESP32 を起動したときに USB シリアルに表示される。
 // ------------------------------------------
-// リモコンの MAC アドレス（remote_controller.ino が "Remote MAC address" として表示する）。
+// リモコンの MAC アドレス（remote-controller.ino が "Remote MAC address" として表示する）。
 // すべて 0 のままだと、どこから届いたボタンも使う（前と同じ動き。起動時に注意を表示する）。
 const uint8_t REMOTE_MAC[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
@@ -77,7 +77,7 @@ const uint8_t BTN_NORTH = 0x40;  // 前に進む
 const uint8_t BTN_SOUTH = 0x80;  // 後ろに進む
 
 // ==========================================
-// リモコンから届くデータ（remote_controller.ino と同じ形にすること）
+// リモコンから届くデータ（remote-controller.ino と同じ形にすること）
 // ==========================================
 typedef struct struct_message {
   bool btnA;
