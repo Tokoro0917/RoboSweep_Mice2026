@@ -1,5 +1,5 @@
 {
-  // Ctrl+Shift+B でビルド。ほかのタスクは「ターミナル → タスクの実行」から選ぶ
+  // Ctrl+Shift+B でビルドして書き込み。ほかのタスクは「ターミナル → タスクの実行」から選ぶ
   "version": "2.0.0",
   "options": {
     "cwd": "${workspaceFolder}/software/firmware/robot-stm32"
@@ -10,7 +10,7 @@
       "type": "process",
       "command": "make",
       "args": ["-j8"],
-      "group": { "kind": "build", "isDefault": true },
+      "group": "build",
       "problemMatcher": {
         "base": "$gcc",
         "fileLocation": ["autoDetect", "${workspaceFolder}/software/firmware/robot-stm32"]
@@ -21,6 +21,7 @@
       "type": "process",
       "command": "make",
       "args": ["-j8", "flash"],
+      "group": { "kind": "build", "isDefault": true },
       "problemMatcher": {
         "base": "$gcc",
         "fileLocation": ["autoDetect", "${workspaceFolder}/software/firmware/robot-stm32"]
