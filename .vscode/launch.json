@@ -1,0 +1,20 @@
+{
+  // F5 でビルド → 書き込み → main で止まる（ST-LINK を J3 につないでおく）
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "STM32: デバッグ（ST-LINK）",
+      "type": "stlinkgdbtarget",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/software/firmware/robot-stm32",
+      "preLaunchTask": "STM32: ビルド",
+      "deviceName": "STM32F446RETx",
+      "runEntry": "main",
+      "imagesAndSymbols": [
+        {
+          "imageFileName": "${workspaceFolder}/software/firmware/robot-stm32/build/MySWEEP1.elf"
+        }
+      ]
+    }
+  ]
+}

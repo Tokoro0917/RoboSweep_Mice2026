@@ -1,6 +1,6 @@
 # リモコン基板（rimocon）
 
-機体を手で動かして試すためのリモコンの基板です。**KiCad** で設計しています。プログラムは [`software/firmware/remote_controller/`](../../../software/firmware/remote_controller/) にあります。
+機体を手で動かして試すためのリモコンの基板です。**KiCad** で設計しています。プログラムは [`software/firmware/remote-controller/`](../../../software/firmware/remote-controller/) にあります。
 
 ## 主な部品
 

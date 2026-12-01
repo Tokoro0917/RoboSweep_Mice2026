@@ -1,8 +1,14 @@
 # ファームウェア
 
-## `MySWEEP1/` — 機体のプログラム（STM32）
+| フォルダ | 内容 | 開くソフト |
+| --- | --- | --- |
+| `robot-stm32/` | 機体のプログラム（STM32） | VS Code |
+| `robot-receiver/` | 機体に載せる受信用 ESP32 | Arduino IDE |
+| `remote-controller/` | リモコン（ESP32） | Arduino IDE |
 
-DOM-SWEEP 基板の STM32F446 で動くプログラムです。**STM32CubeIDE** で開きます。
+## `robot-stm32/` — 機体のプログラム（STM32）
+
+DOM-SWEEP 基板の STM32F446 で動くプログラムです。**VS Code** で開発します。ピンの設定ファイル（`.ioc`）とできるプログラムの名前は `MySWEEP1` です。
 
 リモコンで走行・アーム・吸引ファンを動かせます。自律走行で使う関数（1区画進む、その場で回る、壁の判定）も入っています。
 
@@ -19,26 +25,20 @@ DOM-SWEEP 基板の STM32F446 で動くプログラムです。**STM32CubeIDE** 
 
 プログラムの構成、ピンの割り当て、通信の形式は [機体の仕様書](../../docs/machine-spec.md) にまとめてあります。調整する値（速度・しきい値・アームの角度など）は、すべて `Core/Inc/config.h` にあります。
 
-### 開き方
+### 開発のしかた
 
-1. STM32CubeIDE で「File → Import → Existing Projects into Workspace」を選び、`MySWEEP1` フォルダを指定する
-2. ビルドすると `Debug/` フォルダができます（Git には入りません）
-3. デバッグ設定（`.launch`）は各自の PC で作ってください（Git には入りません）
+**VS Code** でビルド・書き込み・デバッグします。準備のしかたと使い方は [VS Code で機体のプログラムを開発する](../../docs/vscode-setup.md) にまとめてあります。
 
-STM32CubeIDE がなくても、`arm-none-eabi-gcc` があればビルドできます。
-
-```bash
-cd software/firmware/MySWEEP1
-make
-```
+| やりたいこと | VS Code での操作 |
+| --- | --- |
+| ビルド | `Ctrl+Shift+B` |
+| 書き込み | 「ターミナル → タスクの実行」→「STM32: 書き込み（ST-LINK）」 |
+| デバッグ | `F5`（ビルド → 書き込みのあと、`main` で止まる） |
+| PC でテスト | 「ターミナル → タスクの実行」→「STM32: PC でテスト（走行の計算・壁の補正）」 |
 
 走行の計算（`ctl_motion.c`）と壁を見た補正（`ctl_wall.c`）は、PC 上でテストできます。
 
-```bash
-make -C software/firmware/MySWEEP1/test
-```
-
-## `remote_controller/` — リモコン（ESP32、Arduino）
+## `remote-controller/` — リモコン（ESP32、Arduino）
 
 ボタンの状態を **ESP-NOW** で機体に送るリモコンのプログラムです。Arduino IDE で開きます。
 
@@ -46,7 +46,7 @@ make -C software/firmware/MySWEEP1/test
 - 50ms ごとに送信
 - 送り先の MAC アドレスは `receiverAddress` に書きます。機体を替えたら書き換えてください
 
-## `robot_receiver/` — 機体に載せる受信用 ESP32（Arduino）
+## `robot-receiver/` — 機体に載せる受信用 ESP32（Arduino）
 
 リモコンから ESP-NOW で届いたボタンの状態を、STM32 に UART で渡すプログラムです。
 
