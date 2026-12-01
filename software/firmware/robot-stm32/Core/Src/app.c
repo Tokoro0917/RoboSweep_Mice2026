@@ -24,6 +24,7 @@
 
 #include <stdio.h>
 #include "main.h"
+#include "tim.h"
 #include "config.h"
 #include "drv_time.h"
 #include "drv_stepper.h"
@@ -49,6 +50,9 @@ void app_init(void) {
 	printf("\r\nMySWEEP1 start\r\n");
 	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn\r\n");
 #endif
+	/* 1ms ごとの制御割り込み（TIM6 → app_control_tick）を動かし始める。
+	 * これがないと壁センサも走行の制御も動かない。準備がすべて終わってから最後に呼ぶ */
+	HAL_TIM_Base_Start_IT(&htim6);
 }
 
 void app_control_tick(void) {
