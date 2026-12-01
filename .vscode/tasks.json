@@ -1,0 +1,48 @@
+{
+  // Ctrl+Shift+B でビルド。ほかのタスクは「ターミナル → タスクの実行」から選ぶ
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}/software/firmware/robot-stm32"
+  },
+  "tasks": [
+    {
+      "label": "STM32: ビルド",
+      "type": "process",
+      "command": "make",
+      "args": ["-j8"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": {
+        "base": "$gcc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}/software/firmware/robot-stm32"]
+      }
+    },
+    {
+      "label": "STM32: 書き込み（ST-LINK）",
+      "type": "process",
+      "command": "make",
+      "args": ["-j8", "flash"],
+      "problemMatcher": {
+        "base": "$gcc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}/software/firmware/robot-stm32"]
+      }
+    },
+    {
+      "label": "STM32: クリーン",
+      "type": "process",
+      "command": "make",
+      "args": ["clean"],
+      "problemMatcher": []
+    },
+    {
+      "label": "STM32: PC でテスト（走行の計算・壁の補正）",
+      "type": "process",
+      "command": "make",
+      "args": ["-C", "test"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": {
+        "base": "$gcc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}/software/firmware/robot-stm32/test"]
+      }
+    }
+  ]
+}

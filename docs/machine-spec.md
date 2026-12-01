@@ -9,9 +9,9 @@
 | 機構（Fusion 360） | `hardware/cad/Mice_Sweep.f3z` |
 | 本体基板（KiCad） | `hardware/electrical/DOM-SWEEP/` |
 | リモコン基板（KiCad） | `hardware/electrical/remote-controller/` |
-| 本体のプログラム（STM32） | `software/firmware/MySWEEP1/` |
-| リモコンのプログラム（ESP32） | `software/firmware/remote_controller/` |
-| 受信用 ESP32 のプログラム | `software/firmware/robot_receiver/` |
+| 本体のプログラム（STM32） | `software/firmware/robot-stm32/` |
+| リモコンのプログラム（ESP32） | `software/firmware/remote-controller/` |
+| 受信用 ESP32 のプログラム | `software/firmware/robot-receiver/` |
 
 ---
 
@@ -68,7 +68,7 @@
 
 ### ピンの割り当て
 
-`MySWEEP1.ioc` から。
+`software/firmware/robot-stm32/MySWEEP1.ioc` から。
 
 | ピン | 名前 | 用途 |
 | --- | --- | --- |
@@ -135,7 +135,7 @@
 | 7 | 0x80 | 南 | B | 押している間、後ろに進む |
 
 - 1 回に押されているボタンは 1 つだけ、という前提です（2 つ同時は無視）。
-- リモコンのボタンとビットの対応は、受信用 ESP32 のプログラム（`robot_receiver.ino` の `to_stm32_buttons`）で決めています。
+- リモコンのボタンとビットの対応は、受信用 ESP32 のプログラム（`robot-receiver.ino` の `to_stm32_buttons`）で決めています。
   - 元の受信用プログラムが見つからなかったので、作り直しました。
   - X / B / Y / A をゲーム機と同じように上 / 下 / 左 / 右と考えて、前進 / 後退 / 左旋回 / 右旋回にしています（要確認）。
 - 受信用 ESP32 は、リモコンから届いていてもいなくても、50ms ごとに STM32 に送り続けます。リモコンから 200ms 届かなければ、「ボタンなし」を送ります。
@@ -150,7 +150,7 @@
 | 角度と時間を指定して動かす | 0x1E |
 | トルク ON / OFF | 0x24 |
 
-## 5. プログラムの構成（`software/firmware/MySWEEP1`）
+## 5. プログラムの構成（`software/firmware/robot-stm32`）
 
 前のリモコン用プログラムは引き継がず、一から書き直しました。前のプログラムから使ったのは、ピンの割り当て、サーボの通信形式、アームの角度といった「ハードの事実」だけです。
 
@@ -208,8 +208,8 @@ ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn
 
 ### ビルドとテスト
 
-- STM32CubeIDE で開いてビルドする
-- または `software/firmware/MySWEEP1` で `make` を実行する（`arm-none-eabi-gcc` が必要）
+- VS Code で開いて `Ctrl+Shift+B`、または STM32CubeIDE で開いてビルドする（[開き方](../software/firmware/README.md)）
+- または `software/firmware/robot-stm32` で `make` を実行する（`arm-none-eabi-gcc` が必要）
 - 走行の計算と壁を見た補正は、`make -C test` で PC 上でテストできる
 
 ## 6. 前のプログラムから変わったこと
@@ -240,7 +240,7 @@ ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn
 - [ ] タイヤの直径と、左右のタイヤの間隔。1区画（180mm）進ませて、実際に進んだ距離を測る
 - [ ] SLA7073 の分割の設定（今は 1パルスで 0.9度 回るとして計算している）
 - [ ] 電池電圧の分圧比（ログの batt_mv と、テスターで測った電圧を比べる）
-- [ ] 受信用 ESP32（`robot_receiver.ino`）のボードの種類と UART のピン、リモコンのボタンと動作の対応
+- [ ] 受信用 ESP32（`robot-receiver.ino`）のボードの種類と UART のピン、リモコンのボタンと動作の対応
 
 ## 8. まだリポジトリにないもの
 

@@ -1,6 +1,6 @@
 /*
  * ctl_motion.c / ctl_wall.c を PC 上で動かすテスト。
- *   make -C test     （software/firmware/MySWEEP1 で実行）
+ *   make -C test     （software/firmware/robot-stm32 で実行）
  */
 #include <stdio.h>
 #include <math.h>

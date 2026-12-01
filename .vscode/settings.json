@@ -1,0 +1,17 @@
+{
+  // コード補完（clangd）は、ビルドで作られる robot-stm32/compile_commands.json を読む。
+  // arm-none-eabi-gcc と PC の gcc から、標準ヘッダーの場所を聞いてよいことにする
+  "stm32cube-ide-clangd.arguments": [
+    "--query-driver=**/arm-none-eabi-gcc*,**/gcc*"
+  ],
+  // ST の拡張機能を使わず、Microsoft の C/C++ 拡張機能で補完する人向け
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/software/firmware/robot-stm32/compile_commands.json",
+
+  "files.encoding": "utf8",
+  "files.insertFinalNewline": true,
+  "search.exclude": {
+    "**/build": true,
+    "**/.cache": true,
+    "**/compile_commands.json": true
+  }
+}

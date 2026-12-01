@@ -1,17 +1,17 @@
 /*
- * robot_receiver.ino
+ * robot-receiver.ino
  *
  * 機体に載せる受信用 ESP32 のプログラム（Arduino）。
- * リモコン（remote_controller.ino）から ESP-NOW で届いたボタンの状態を、
+ * リモコン（remote-controller.ino）から ESP-NOW で届いたボタンの状態を、
  * 1 バイトにまとめて STM32 に UART で送る。
  *
  *   リモコン --ESP-NOW--> この ESP32 --UART 115200bps--> STM32（UART4）
  *
  * STM32 に送る形: 0xAA, ボタン（1 バイト）, 0x55
- * （STM32 側は software/firmware/MySWEEP1/Core/Src/drv_link.c）
+ * （STM32 側は software/firmware/robot-stm32/Core/Src/drv_link.c）
  *
  * 起動すると、この ESP32 の MAC アドレスを USB シリアル（115200bps）に表示する。
- * その値を remote_controller.ino の receiverAddress に書くこと。
+ * その値を remote-controller.ino の receiverAddress に書くこと。
  */
 
 #include <WiFi.h>
@@ -29,7 +29,7 @@ const int PIN_UART_TX = D6;
 const int PIN_UART_RX = D7;
 const uint32_t UART_BAUD = 115200;
 
-// リモコンと同じチャンネルにする（remote_controller.ino の peerInfo.channel）
+// リモコンと同じチャンネルにする（remote-controller.ino の peerInfo.channel）
 const uint8_t WIFI_CHANNEL = 1;
 
 // リモコンから届かなくなってから、ボタンを離した扱いにするまでの時間 [ms]
@@ -51,7 +51,7 @@ const uint8_t BTN_NORTH = 0x40;  // 前に進む
 const uint8_t BTN_SOUTH = 0x80;  // 後ろに進む
 
 // ==========================================
-// リモコンから届くデータ（remote_controller.ino と同じ形にすること）
+// リモコンから届くデータ（remote-controller.ino と同じ形にすること）
 // ==========================================
 typedef struct struct_message {
   bool btnA;

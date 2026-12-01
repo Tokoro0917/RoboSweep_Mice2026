@@ -3,13 +3,19 @@
 Thumbs.db
 desktop.ini
 
-# Editor
-.vscode/
+# Editor（.vscode/ はチームで使う 4 つだけ Git に入れる）
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
 .idea/
 *.swp
 
 # Build
 build/
+compile_commands.json
+.cache/
 .pio/
 *.o
 *.elf

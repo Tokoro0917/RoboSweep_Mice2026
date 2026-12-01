@@ -7,13 +7,16 @@
 
 | パス | 内容 |
 | --- | --- |
-| `docs/` | 資料全般 |
+| `docs/` | 資料全般（[機体の仕様書](docs/machine-spec.md)） |
 | `docs/rules/` | 競技ルール・レギュレーションのメモ（[ルールまとめ](docs/rules/robosweep-rules.md)） |
 | `docs/meetings/` | 打ち合わせの議事録（`YYYY-MM-DD_議題.md`） |
 | `hardware/cad/` | 機構設計（CAD データ、図面） |
 | `hardware/electrical/` | 回路図・配線図・部品表 |
-| `software/firmware/` | ロボット本体のプログラム |
-| `software/tools/` | 調整・解析用のツールやスクリプト |
+| `hardware/suction-effector/` | ボールの吸着ユニット（3D プリント用の STL と、作るためのスクリプト） |
+| `software/firmware/` | プログラム（[開き方・ビルドのしかた](software/firmware/README.md)） |
+| `software/firmware/robot-stm32/` | 機体の STM32 のプログラム（VS Code / STM32CubeIDE） |
+| `software/firmware/robot-receiver/` | 機体に載せる受信用 ESP32 のプログラム（Arduino） |
+| `software/firmware/remote-controller/` | リモコンの ESP32 のプログラム（Arduino） |
 
 ## リポジトリの使い方
 
