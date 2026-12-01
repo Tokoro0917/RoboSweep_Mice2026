@@ -1,9 +1,9 @@
-# STM32CubeIDE がなくてもビルドできるようにするための Makefile
+# 機体のプログラムをビルドする Makefile（VS Code のタスクもこれを使う）
 #   make        … build/MySWEEP1.elf と .bin を作る
 #   make flash  … ビルドして ST-LINK で書き込む（STM32_Programmer_CLI が必要）
 #   make clean  … build/ を消す
 # 必要なもの: arm-none-eabi-gcc（Ubuntu: apt install gcc-arm-none-eabi libnewlib-arm-none-eabi）
-# 設定は STM32CubeIDE の Debug 構成（.cproject）に合わせています。
+# 設定は、以前使っていた STM32CubeIDE の Debug 構成に合わせています。
 
 TARGET  = MySWEEP1
 BUILD   = build

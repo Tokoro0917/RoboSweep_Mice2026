@@ -14,7 +14,7 @@
 | `hardware/electrical/` | 回路図・配線図・部品表 |
 | `hardware/suction-effector/` | ボールの吸着ユニット（3D プリント用の STL と、作るためのスクリプト） |
 | `software/firmware/` | プログラム（[開き方・ビルドのしかた](software/firmware/README.md)） |
-| `software/firmware/robot-stm32/` | 機体の STM32 のプログラム（VS Code / STM32CubeIDE） |
+| `software/firmware/robot-stm32/` | 機体の STM32 のプログラム（[VS Code で開発](docs/vscode-setup.md)） |
 | `software/firmware/robot-receiver/` | 機体に載せる受信用 ESP32 のプログラム（Arduino） |
 | `software/firmware/remote-controller/` | リモコンの ESP32 のプログラム（Arduino） |
 
