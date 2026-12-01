@@ -208,7 +208,7 @@ ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn
 
 ### ビルドとテスト
 
-- VS Code で開いて `Ctrl+Shift+B` でビルドする（[準備と使い方](vscode-setup.md)）
+- VS Code で開いて、タスク「STM32: ビルド」でビルドする。`Ctrl+Shift+B` はビルドして書き込みまでする（[準備と使い方](vscode-setup.md)）
 - または `software/firmware/robot-stm32` で `make` を実行する（`arm-none-eabi-gcc` が必要）
 - 走行の計算と壁を見た補正は、`make -C test` で PC 上でテストできる
 
