@@ -62,6 +62,16 @@ static const step_t SEQ_CARRY[] = {
 	{ ACT_END, 0, 0, 0 },
 };
 
+/* 見回す: ファンを止め、腕を上げて吸着ユニットを後ろへ倒す（サーボ2 に付けたカメラが前を向く） */
+static const step_t SEQ_SCAN[] = {
+	{ ACT_TORQUE_ON, 0, 0, 0 },
+	{ ACT_FAN, 0, 0, 0 },
+	{ ACT_MOVE, SERVO_ID_UPPER, ARM_SCAN_UPPER, ARM_SCAN_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, ARM_SCAN_LOWER, ARM_SCAN_TIME },
+	{ ACT_WAIT, ARM_SCAN_WAIT_MS, 0, 0 },
+	{ ACT_END, 0, 0, 0 },
+};
+
 static const step_t *seq = NULL;
 static int step_index = 0;
 static uint32_t wait_until = 0;
@@ -86,6 +96,7 @@ int arm_catch(void) { return start(SEQ_CATCH); }
 int arm_home(void)  { return start(SEQ_HOME); }
 int arm_throw(void) { return start(SEQ_THROW); }
 int arm_carry(void) { return start(SEQ_CARRY); }
+int arm_scan(void) { return start(SEQ_SCAN); }
 
 int arm_is_busy(void) {
 	return seq != NULL;

@@ -13,6 +13,7 @@
 #include "ctl_wall.h"
 #include "app_arm.h"
 #include "drv_link.h"
+#include <math.h>
 
 /* 何をしているか */
 typedef enum {
@@ -28,6 +29,10 @@ typedef enum {
 	ST_BACK,        /* 区画の中央へ戻っている */
 	ST_THROW,       /* 投げている */
 	ST_HOME,        /* アームを戻している */
+	ST_SCAN_ARM,    /* 見回す姿勢へ腕を上げている */
+	ST_SCAN_LOOK,   /* カメラの結果を集めている */
+	ST_SCAN_TURN,   /* 次の向きへ回っている */
+	ST_SCAN_END,    /* 腕をホームへ戻している */
 	ST_DONE,
 	ST_STUCK,
 } state_t;
@@ -43,10 +48,20 @@ typedef enum {
 static const int8_t BALLS[AUTO_BALL_COUNT][2] = AUTO_BALLS;
 static const uint8_t BALL_OWNER[AUTO_BALL_COUNT] = AUTO_BALL_OWNER;
 
+/* ねらうボール。最初は AUTO_BALLS、見回して見つけたボールを後ろに足していく */
+static cell_t balls[AUTO_MAX_BALLS];
+static uint8_t ball_by_camera[AUTO_MAX_BALLS];   /* 1 = カメラで見つけた（行けなければあきらめる） */
+static int ball_count;
+static int scan_k;             /* 見回しの何方向目か */
+static int scan_seen;          /* この方向でボールが見えた */
+static int8_t scan_deg;
+static uint8_t scan_cm;
+static int found_count;        /* カメラで見つけて足したボールの数 */
+
 static state_t state;
 static goal_t goal;
 static int ball_index;
-static uint8_t ball_done[AUTO_BALL_COUNT];
+static uint8_t ball_done[AUTO_MAX_BALLS];
 static int throws;
 static cell_t pos;
 static dir_t heading;
@@ -62,8 +77,7 @@ static link_peer_t last_sent;
 static int gate_seen;
 
 static cell_t ball_cell(int i) {
-	cell_t c = { BALLS[i][0], BALLS[i][1] };
-	return c;
+	return balls[i];
 }
 
 void auto_init(void) {
@@ -73,7 +87,12 @@ void auto_init(void) {
 	heading = (dir_t)(AUTO_START_DIR & 3);
 	ball_index = 0;
 	throws = 0;
+	ball_count = AUTO_BALL_COUNT;
+	found_count = 0;
 	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+		balls[i].x = BALLS[i][0];
+		balls[i].y = BALLS[i][1];
+		ball_by_camera[i] = 0;
 		/* 2 台のときは、もう 1 台が取るボールは最初から「済み」にしておく */
 		ball_done[i] = (AUTO_ROBOT_COUNT >= 2 && BALL_OWNER[i] != AUTO_ROBOT_ID);
 	}
@@ -86,7 +105,7 @@ void auto_init(void) {
 	t0 = time_ms();
 	state = ST_WAIT_GATE;
 	arm_home();   /* 電源を入れたあと、サーボのトルクを入れてアームをホームポジションにする */
-	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+	for (int i = 0; i < ball_count; i++) {
 		maze_set_avoid(ball_cell(i), 1);   /* ボールを押さないように、ボールの区画は通らない */
 	}
 }
@@ -104,6 +123,7 @@ cell_t auto_cell(void) { return pos; }
 dir_t auto_heading(void) { return heading; }
 int auto_throw_count(void) { return throws; }
 int auto_ball_index(void) { return ball_index; }
+int auto_found_count(void) { return found_count; }
 
 static int same(cell_t a, cell_t b) {
 	return a.x == b.x && a.y == b.y;
@@ -230,12 +250,50 @@ static void start_state(state_t s) {
 	state = s;
 }
 
+/* 見回し: 今の向きでカメラの結果を集め始める */
+static void scan_start(uint32_t now) {
+	scan_seen = 0;
+	t0 = now;
+	state = ST_SCAN_LOOK;
+}
+
+/*
+ * カメラで見えたボール（向き deg [deg、左が +]、カメラからの距離 cm）を、ねらうボールに足す。
+ * 区画の中央にいて heading を向き、カメラは車軸から AUTO_CAM_AHEAD_MM 前にあるとして、区画を求める。
+ * 相手陣地と分かっている区画・自分の区画・もう入っている区画には足さない。
+ */
+static void add_found_ball(int deg, int cm) {
+	float a0 = (float)heading * 90.0f * 3.14159265f / 180.0f;
+	float a1 = ((float)heading * 90.0f + (float)deg) * 3.14159265f / 180.0f;
+	float d = (float)cm * 10.0f;
+	float x = ((float)pos.x + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * cosf(a0) + d * cosf(a1);
+	float y = ((float)pos.y + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * sinf(a0) + d * sinf(a1);
+	cell_t c = { (int8_t)floorf(x / CELL_MM), (int8_t)floorf(y / CELL_MM) };
+	if (!maze_in_field(c.x, c.y) || maze_is_opponent(c) || same(c, pos)) {
+		return;
+	}
+	for (int i = 0; i < ball_count; i++) {
+		if (same(balls[i], c) && !ball_done[i]) {
+			return;   /* もう入っている */
+		}
+	}
+	if (ball_count >= AUTO_MAX_BALLS) {
+		return;
+	}
+	balls[ball_count] = c;
+	ball_by_camera[ball_count] = 1;
+	ball_done[ball_count] = 0;
+	maze_set_avoid(c, 1);
+	ball_count++;
+	found_count++;
+}
+
 /*
  * 次にねらうボールを選ぶ。まだ投げていないボールのうち、AUTO_BALLS の順で最初に行けそうなもの。
  * ほかのボールの区画を通らないと行けないボールは後回しになる（そのボールを取ると通れるようになる）。
  */
 static int pick_ball(void) {
-	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+	for (int i = 0; i < ball_count; i++) {
 		if (ball_done[i]) {
 			continue;
 		}
@@ -252,7 +310,7 @@ static int pick_ball(void) {
 static void next_ball(void) {
 	goal = GOAL_BALL;
 	int left = 0;
-	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+	for (int i = 0; i < ball_count; i++) {
 		left += !ball_done[i];
 	}
 	if (left == 0) {
@@ -263,11 +321,24 @@ static void next_ball(void) {
 		state = ST_PLAN;
 		return;
 	}
+	/* カメラで見つけたボールに行けないなら、見間違い（相手陣地など）かもしれないので、あきらめる */
+	int initial_left = 0;
+	for (int i = 0; i < ball_count; i++) {
+		if (!ball_done[i] && ball_by_camera[i]) {
+			ball_done[i] = 1;
+			maze_set_avoid(ball_cell(i), 0);
+		}
+		initial_left += !ball_done[i];
+	}
+	if (initial_left == 0) {
+		state = ST_DONE;
+		return;
+	}
 	/*
 	 * どのボールにも行けない。ほかのボールの区画を通らないと行けないのかもしれないので、
 	 * ボールを押してもよいことにして、もう一度選ぶ。それでもだめなら止まる。
 	 */
-	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+	for (int i = 0; i < ball_count; i++) {
 		maze_set_avoid(ball_cell(i), 0);
 	}
 	if (pick_ball()) {
@@ -377,7 +448,7 @@ static void plan_goal(void) {
 		 * ボールを押してもよいことにして、もう一度探す。それでもだめなら止まる。
 		 */
 		int cleared = 0;
-		for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+		for (int i = 0; i < ball_count; i++) {
 			if (maze_avoided(ball_cell(i))) {
 				maze_set_avoid(ball_cell(i), 0);
 				cleared = 1;
@@ -505,15 +576,68 @@ void auto_loop(void) {
 		break;
 
 	case ST_THROW:
-		if (!arm_is_busy() && arm_home()) {
-			throws++;
-			state = ST_HOME;
+		if (!arm_is_busy()) {
+#if AUTO_SCAN_ENABLE
+			if (arm_scan()) {   /* 投げたら、腕を上げて見回す */
+				throws++;
+				ball_done[ball_index] = 1;
+				state = ST_SCAN_ARM;
+			}
+#else
+			if (arm_home()) {
+				throws++;
+				state = ST_HOME;
+			}
+#endif
 		}
 		break;
 
 	case ST_HOME:
 		if (!arm_is_busy()) {
 			ball_done[ball_index] = 1;
+			next_ball();
+		}
+		break;
+
+	case ST_SCAN_ARM:
+		if (!arm_is_busy()) {
+			scan_k = 0;
+			scan_start(now);
+		}
+		break;
+
+	case ST_SCAN_LOOK: {
+		link_ball_t b;
+		if (link_ball(&b) && b.found && (!scan_seen || b.cm < scan_cm)) {
+			scan_seen = 1;   /* この向きで見えたボールのうち、いちばん近いもの */
+			scan_deg = b.deg;
+			scan_cm = b.cm;
+		}
+		if (now - t0 >= AUTO_SCAN_LOOK_MS) {
+			if (scan_seen) {
+				add_found_ball(scan_deg, scan_cm);
+			}
+			if (++scan_k >= 4) {
+				arm_home();
+				state = ST_SCAN_END;
+			} else {
+				motion_turn(90.0f, AUTO_TURN_SPEED, AUTO_TURN_ACCEL);   /* 左へ 90° */
+				state = ST_SCAN_TURN;
+			}
+		}
+		break;
+	}
+
+	case ST_SCAN_TURN:
+		if (!motion_is_busy()) {
+			heading = DIR_LEFT(heading);
+			scan_start(now);
+		}
+		break;
+
+	case ST_SCAN_END:
+		if (!arm_is_busy()) {
+			sense();   /* 回ったので、今の向きで壁を見直す */
 			next_ball();
 		}
 		break;
