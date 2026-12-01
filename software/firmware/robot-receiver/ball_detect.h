@@ -2,8 +2,8 @@
  * ball_detect.h
  *
  * カメラの画像（RGB565）から黄色いボールを見つける（Issue #8）。
- * robot_receiver.ino（XIAO ESP32S3 Sense）から使う。ハードに触らないので PC でもテストできる
- * （software/firmware/robot_receiver/test）。
+ * robot-receiver.ino（XIAO ESP32S3 Sense）から使う。ハードに触らないので PC でもテストできる
+ * （software/firmware/robot-receiver/test）。
  *
  * やり方
  *   1. 画素ごとに「黄色か」を決める（色相・彩度・明るさのしきい値。下の BALL_* で調整）

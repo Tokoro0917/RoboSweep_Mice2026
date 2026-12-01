@@ -1,6 +1,6 @@
 /*
  * app_auto.c を PC 上で動かすテスト（走行の計算 ctl_motion.c も本物を使う）。
- *   make -C test     （software/firmware/MySWEEP1 で実行）
+ *   make -C test     （software/firmware/robot-stm32 で実行）
  *
  * でたらめな迷路の中で、にせの壁センサの値を機体の位置から作り、次を確かめる。
  *   - ゲートが開くまでは動かない

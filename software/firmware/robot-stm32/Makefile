@@ -1,8 +1,9 @@
-# STM32CubeIDE がなくてもビルドできるようにするための Makefile
+# 機体のプログラムをビルドする Makefile（VS Code のタスクもこれを使う）
 #   make        … build/MySWEEP1.elf と .bin を作る
+#   make flash  … ビルドして ST-LINK で書き込む（STM32_Programmer_CLI が必要）
 #   make clean  … build/ を消す
 # 必要なもの: arm-none-eabi-gcc（Ubuntu: apt install gcc-arm-none-eabi libnewlib-arm-none-eabi）
-# 設定は STM32CubeIDE の Debug 構成（.cproject）に合わせています。
+# 設定は、以前使っていた STM32CubeIDE の Debug 構成に合わせています。
 
 TARGET  = MySWEEP1
 BUILD   = build
@@ -27,14 +28,15 @@ CSRC    = $(wildcard Core/Src/*.c) $(wildcard Drivers/STM32F4xx_HAL_Driver/Src/*
 ASRC    = Core/Startup/startup_stm32f446retx.s
 OBJS    = $(addprefix $(BUILD)/,$(CSRC:.c=.o) $(ASRC:.s=.o))
 
-all: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).bin
+all: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).bin compile_commands.json
+
+# Windows でも動かすための設定、make flash、コード補完用のファイル
+include helpers.mk
 
 $(BUILD)/%.o: %.c
-	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/%.o: %.s
-	@mkdir -p $(dir $@)
 	$(CC) $(MCU) -x assembler-with-cpp -c $< -o $@
 
 $(BUILD)/$(TARGET).elf: $(OBJS)
@@ -45,7 +47,7 @@ $(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
 	$(OBJCOPY) -O binary $< $@
 
 clean:
-	rm -rf $(BUILD)
+	$(call RMDIR,$(BUILD))
 
 -include $(OBJS:.o=.d)
 .PHONY: all clean

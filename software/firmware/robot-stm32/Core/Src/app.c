@@ -1,7 +1,7 @@
 /*
  * app.c
  *
- * リモコン操作（受信用 ESP32 の robot_receiver.ino と組み合わせて使う）
+ * リモコン操作（受信用 ESP32 の robot-receiver.ino と組み合わせて使う）
  *   X / B   : 押している間、前進 / 後退（前進は横の壁で補正）
  *   Y / A   : 押している間、左 / 右にその場で回る
  *   F       : アームを下ろしてつかむ（ファン ON）
@@ -28,6 +28,7 @@
 
 #include <stdio.h>
 #include "main.h"
+#include "tim.h"
 #include "config.h"
 #include "drv_time.h"
 #include "drv_stepper.h"
@@ -56,6 +57,9 @@ void app_init(void) {
 	printf("\r\nMySWEEP1 start\r\n");
 	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn,ball,ball_deg,ball_cm\r\n");
 #endif
+	/* 1ms ごとの制御割り込み（TIM6 → app_control_tick）を動かし始める。
+	 * これがないと壁センサも走行の制御も動かない。準備がすべて終わってから最後に呼ぶ */
+	HAL_TIM_Base_Start_IT(&htim6);
 }
 
 void app_control_tick(void) {

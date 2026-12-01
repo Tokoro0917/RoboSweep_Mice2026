@@ -1,7 +1,7 @@
 /*
  * drv_link.h
  *
- * 機体の ESP32（robot_receiver.ino）と UART4 でやりとりする。
+ * 機体の ESP32（robot-receiver.ino）と UART4 でやりとりする。
  *
  * ESP32 → STM32
  *   リモコンのボタン: 0xAA, ボタン, 0x55

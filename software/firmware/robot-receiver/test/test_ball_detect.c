@@ -1,6 +1,6 @@
 /*
  * ball_detect.h を PC 上で動かすテスト。
- *   make -C software/firmware/robot_receiver/test
+ *   make -C software/firmware/robot-receiver/test
  *
  * フィールドの色（壁の側面は白、壁の上面は赤、床は黒）で、低い所から見た画像をにせで作り、
  * 黄色いボールを正しく見つけるか（ほかの色を間違えないか）を確かめる。
