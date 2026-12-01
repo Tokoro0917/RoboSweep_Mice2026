@@ -37,7 +37,7 @@
       "label": "STM32: PC でテスト（走行の計算・壁の補正）",
       "type": "process",
       "command": "make",
-      "args": ["-C", "test"],
+      "args": ["-C", "test", "CC=gcc"],
       "group": { "kind": "test", "isDefault": true },
       "problemMatcher": {
         "base": "$gcc",

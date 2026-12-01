@@ -21,6 +21,7 @@ compile_commands.json
 *.elf
 *.hex
 *.bin
+*.exe
 
 # Python
 __pycache__/

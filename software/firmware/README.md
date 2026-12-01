@@ -79,6 +79,8 @@ make clean    # build/ を消す
 
 ```bash
 make -C software/firmware/robot-stm32/test
+# Windows（PowerShell）では、PC 用の gcc を使うように CC=gcc を付ける
+make -C software/firmware/robot-stm32/test CC=gcc
 ```
 
 ## `remote-controller/` — リモコン（ESP32、Arduino）
