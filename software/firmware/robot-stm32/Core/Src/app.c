@@ -39,6 +39,7 @@
 #include "ctl_motion.h"
 #include "app_arm.h"
 #include "app_auto.h"
+#include "app_console.h"
 
 static uint32_t battery_low_ms = 0;
 static int battery_low = 0;
@@ -50,6 +51,7 @@ void app_init(void) {
 	motion_init();
 	arm_init();
 	link_init();
+	console_init();   /* USB シリアルからのコマンド（アームの角度を合わせる） */
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	auto_init();
 #endif
@@ -149,7 +151,7 @@ static void update_leds(uint32_t now) {
 static void log_status(uint32_t now) {
 #if LOG_ENABLE
 	static uint32_t last = 0;
-	if (now - last < LOG_INTERVAL_MS) {
+	if (now - last < LOG_INTERVAL_MS || !console_log_enabled()) {
 		return;
 	}
 	last = now;
@@ -185,5 +187,6 @@ void app_loop(void) {
 
 	update_battery(now);
 	update_leds(now);
+	console_update();
 	log_status(now);
 }
