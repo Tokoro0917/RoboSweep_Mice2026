@@ -7,3 +7,4 @@ test/test_auto_2nd
 test/test_auto_peer
 test/test_link
 test/test_auto_scan
+test/test_console
