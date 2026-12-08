@@ -7,6 +7,7 @@
 上基板（全体 v11 の STEP「上基盤改 v3」）の後ろ寄りにある M3 の穴 4 つで止める。
   穴の位置（機体の座標、前が +y、右が +x）: x = -42.62 / 35.58、y = -46.43 / -55.75
 ケースは片側（右）が開いた箱で、バッテリーを横から差し込む。開いた側には、抜けにくくする小さな段を付ける。
+上の面は全部ふさがず、前後の長い辺に縁（TOP_LEDGE）を残して真ん中を開ける（軽くなり、バッテリーも見える）。
 左右の耳の間（上基板のケーブルを通す大きな穴があるところ）には、何も置かない。
 
 できるもの
@@ -34,6 +35,7 @@ LIP = 1.5                         # 開いた側の、抜けにくくする段�
 SCREW_L, SCREW_R = -42.62, 35.58  # 上基板を止める柱のねじ（y = -37.1）の x
 SCREW_CLEAR = 3.3                 # そのねじの頭をよける距離
 LINK_W = 1.6                      # つなぎの板が箱の下に入る幅
+TOP_LEDGE = 4.0                   # 上の面に残す縁の幅（バッテリーが上へ抜けないように）。ほかは開ける
 
 
 def build():
@@ -72,6 +74,10 @@ def build():
         c = cylinder(radius=HOLE_D / 2, height=20, sections=32)
         c.apply_translation([hx, hy, z0])
         cuts.append(c)
+    # 上の面は全部ふさがない。前後の長い辺と、閉じた側の端に縁を残して、真ん中を開ける
+    top = box(extents=[inner[0] - TOP_LEDGE + WALL + 1, inner[1] - 2 * TOP_LEDGE, WALL * 3])
+    top.apply_translation([cx + TOP_LEDGE / 2 + (WALL + 1) / 2, cy, z0 + outer[2]])
+    cuts.append(top)
     m = trimesh.boolean.difference([m] + cuts, engine="manifold")
     # 開いた側の床に、抜けにくくする段
     lip = box(extents=[WALL, inner[1] - 4, LIP])
