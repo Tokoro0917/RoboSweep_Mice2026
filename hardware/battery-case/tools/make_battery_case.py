@@ -7,7 +7,7 @@
 上基板（全体 v11 の STEP「上基盤改 v3」）の後ろ寄りにある M3 の穴 4 つで止める。
   穴の位置（機体の座標、前が +y、右が +x）: x = -42.62 / 35.58、y = -46.43 / -55.75
 ケースは片側（右）が開いた箱で、バッテリーを横から差し込む。開いた側には、抜けにくくする小さな段を付ける。
-床には、上基板の 2 つの大きな穴（ケーブルを通す穴）の上に穴をあけてある。
+左右の耳の間（上基板のケーブルを通す大きな穴があるところ）には、何も置かない。
 
 できるもの
   battery_case.stl      : 印刷用（床を下にする。サポートなし）
@@ -31,6 +31,9 @@ BOX_REAR_Y = -38.2                # 箱の後ろの面（機体の座標 y）。
                                   # 箱と耳の間は床の板でつなぐ
 CABLE_HOLES = [(-3.89, -45.47, 14.0), (19.90, -47.75, 15.0)]   # 上基板の大きな穴の上（x, y, 直径）
 LIP = 1.5                         # 開いた側の、抜けにくくする段の高さ
+SCREW_L, SCREW_R = -42.62, 35.58  # 上基板を止める柱のねじ（y = -37.1）の x
+SCREW_CLEAR = 3.3                 # そのねじの頭をよける距離
+LINK_W = 1.6                      # つなぎの板が箱の下に入る幅
 
 
 def build():
@@ -49,26 +52,25 @@ def build():
     ear_y0, ear_y1 = -59.75, -42.43
     ear_y1 = max(ear_y1, min(y0 + outer[1], ear_y1))
     for hx in (-42.62, 35.58):
-        x0 = min(hx - 4.0, cx - outer[0] / 2) if hx < cx else cx + outer[0] / 2
-        x1 = cx - outer[0] / 2 if hx < cx else hx + 4.0
+        x0 = hx - 4.0 if hx < cx else cx + outer[0] / 2 - LINK_W
+        x1 = cx - outer[0] / 2 + LINK_W if hx < cx else hx + 4.0
         # 箱が前に出たときも、耳は穴のまわりだけ（板を止める柱のねじ y=-37.1 に当たらないように）
         ear = box(extents=[x1 - x0, ear_y1 - ear_y0, EAR_T])
         ear.apply_translation([(x0 + x1) / 2, (ear_y0 + ear_y1) / 2, z0 + EAR_T / 2])
         parts.append(ear)
-    # 耳と箱をつなぐ床の板（箱の左右の幅、耳の後ろの端から箱まで）
-    if y0 > ear_y0:
-        bridge = box(extents=[outer[0], y0 - ear_y0 + 0.01, EAR_T])
-        bridge.apply_translation([cx, (ear_y0 + y0) / 2, z0 + EAR_T / 2])
-        parts.append(bridge)
+    # 耳と箱を、左右の細い板でつなぐ。
+    # 左右の耳の間（ケーブルの穴があるところ）には何も置かない。上基板を止める柱のねじ（y = -37.1）もよける
+    if y0 > ear_y1:
+        for sx0, sx1 in ((SCREW_L + SCREW_CLEAR, cx - outer[0] / 2 + LINK_W),
+                         (cx + outer[0] / 2 - LINK_W, SCREW_R - SCREW_CLEAR)):
+            link = box(extents=[sx1 - sx0, y0 - ear_y1 + 1.0, EAR_T])
+            link.apply_translation([(sx0 + sx1) / 2, (ear_y1 - 0.5 + y0 + 0.5) / 2, z0 + EAR_T / 2])
+            parts.append(link)
     m = trimesh.boolean.union(parts, engine="manifold")
     cuts = [cav]
     for hx, hy in HOLES:
         c = cylinder(radius=HOLE_D / 2, height=20, sections=32)
         c.apply_translation([hx, hy, z0])
-        cuts.append(c)
-    for x, y, d in CABLE_HOLES:
-        c = cylinder(radius=d / 2, height=FLOOR * 4, sections=48)
-        c.apply_translation([x, y, z0])
         cuts.append(c)
     m = trimesh.boolean.difference([m] + cuts, engine="manifold")
     # 開いた側の床に、抜けにくくする段
