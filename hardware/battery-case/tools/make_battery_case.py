@@ -27,6 +27,8 @@ HOLE_D = 3.4
 EAR_T = 3.0                       # ねじで止める耳の厚さ
 CENTER_X = (-42.62 + 35.58) / 2   # 左右の穴の真ん中
 BOARD_REAR = -60.75               # 上基板の後ろの端
+BOX_REAR_Y = -38.2                # 箱の後ろの面（機体の座標 y）。アームの台（ステー、y = -0.8 から前）の 3mm 手前まで前に出した
+                                  # 箱と耳の間は床の板でつなぐ
 CABLE_HOLES = [(-3.89, -45.47, 14.0), (19.90, -47.75, 15.0)]   # 上基板の大きな穴の上（x, y, 直径）
 LIP = 1.5                         # 開いた側の、抜けにくくする段の高さ
 
@@ -34,7 +36,7 @@ LIP = 1.5                         # 開いた側の、抜けにくくする段�
 def build():
     inner = np.array([BAT[0] + 2 * GAP, BAT[1] + 2 * GAP, BAT[2] + 2 * GAP])
     outer = inner + np.array([2 * WALL, 2 * WALL, FLOOR + WALL])
-    y0 = BOARD_REAR + 0.5                       # 上基板の後ろの端から出ないように
+    y0 = BOX_REAR_Y
     cy = y0 + outer[1] / 2
     cx = CENTER_X
     z0 = BOARD_TOP
@@ -45,12 +47,19 @@ def build():
     parts = [shell]
     # 耳（左右の穴まで）
     ear_y0, ear_y1 = -59.75, -42.43
+    ear_y1 = max(ear_y1, min(y0 + outer[1], ear_y1))
     for hx in (-42.62, 35.58):
         x0 = min(hx - 4.0, cx - outer[0] / 2) if hx < cx else cx + outer[0] / 2
         x1 = cx - outer[0] / 2 if hx < cx else hx + 4.0
+        # 箱が前に出たときも、耳は穴のまわりだけ（板を止める柱のねじ y=-37.1 に当たらないように）
         ear = box(extents=[x1 - x0, ear_y1 - ear_y0, EAR_T])
         ear.apply_translation([(x0 + x1) / 2, (ear_y0 + ear_y1) / 2, z0 + EAR_T / 2])
         parts.append(ear)
+    # 耳と箱をつなぐ床の板（箱の左右の幅、耳の後ろの端から箱まで）
+    if y0 > ear_y0:
+        bridge = box(extents=[outer[0], y0 - ear_y0 + 0.01, EAR_T])
+        bridge.apply_translation([cx, (ear_y0 + y0) / 2, z0 + EAR_T / 2])
+        parts.append(bridge)
     m = trimesh.boolean.union(parts, engine="manifold")
     cuts = [cav]
     for hx, hy in HOLES:
@@ -69,7 +78,10 @@ def build():
     return m
 
 
-def main():
+def main(rear=None):
+    global BOX_REAR_Y
+    if rear is not None:
+        BOX_REAR_Y = rear
     m = build()
     m.export("battery_case_pose.stl")
     p = m.copy()
