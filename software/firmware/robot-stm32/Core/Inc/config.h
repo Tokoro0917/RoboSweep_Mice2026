@@ -209,11 +209,11 @@
 #define ARM_CATCH_TIME          50
 #define ARM_CATCH_WAIT_MS       1000
 
-/* ホーム: 根元を少し上げる → 待つ → 両方 0 度、ファン OFF */
+/* ホーム: 根元を少し上げる → 待つ → 先端 0 度・根元 45 度（後ろへ寝かせない）、ファン OFF */
 #define ARM_HOME_LOWER_FIRST    450
 #define ARM_HOME_FIRST_WAIT_MS  500
 #define ARM_HOME_UPPER          0
-#define ARM_HOME_LOWER          0
+#define ARM_HOME_LOWER          450   /* 腕を後ろへ寝かせると、上基板のバッテリーケースに当たる（CAD での推定）。45° 以上にする */
 #define ARM_HOME_TIME           150
 #define ARM_HOME_WAIT_MS        1500
 
