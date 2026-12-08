@@ -21,11 +21,11 @@ from trimesh.creation import box, cylinder
 BOARD_TOP = 49.22                 # 上基板の上面（機体の座標 z）
 BAT = (55.0, 30.0, 25.0)          # バッテリー（長さ x、幅 y、厚さ z）
 GAP = 0.6                         # すき間（片側）
-WALL = 1.6
+WALL = 2.0
 FLOOR = 2.0
 HOLES = [(-42.62, -46.43), (-42.62, -55.75), (35.58, -46.43), (35.58, -55.75)]   # M3
 HOLE_D = 3.4
-EAR_T = 3.0                       # ねじで止める耳の厚さ
+EAR_T = 4.0                       # ねじで止める耳の厚さ
 CENTER_X = (-42.62 + 35.58) / 2   # 左右の穴の真ん中
 BOARD_REAR = -60.75               # 上基板の後ろの端
 BOX_REAR_Y = -38.2                # 箱の後ろの面（機体の座標 y）。アームの台（ステー、y = -0.8 から前）の 3mm 手前まで前に出した
@@ -35,6 +35,7 @@ LIP = 1.5                         # 開いた側の、抜けにくくする段�
 SCREW_L, SCREW_R = -42.62, 35.58  # 上基板を止める柱のねじ（y = -37.1）の x
 SCREW_CLEAR = 3.3                 # そのねじの頭をよける距離
 LINK_W = 1.6                      # つなぎの板が箱の下に入る幅
+RAIL_H = 14.0                     # 耳と箱をつなぐ縦の壁（リブ）の高さ
 TOP_LEDGE = 4.0                   # 上の面に残す縁の幅（バッテリーが上へ抜けないように）。ほかは開ける
 
 
@@ -68,6 +69,11 @@ def build():
             link = box(extents=[sx1 - sx0, y0 - ear_y1 + 1.0, EAR_T])
             link.apply_translation([(sx0 + sx1) / 2, (ear_y1 - 0.5 + y0 + 0.5) / 2, z0 + EAR_T / 2])
             parts.append(link)
+    # 補強: 箱の左右の壁を、耳の後ろの端まで縦の壁（リブ）として伸ばす（耳の上に立てる。赤い範囲の外）
+    for xr in (cx - outer[0] / 2 + WALL / 2, cx + outer[0] / 2 - WALL / 2):
+        rail = box(extents=[WALL, y0 - ear_y0 + WALL, RAIL_H])
+        rail.apply_translation([xr, (ear_y0 + y0 + WALL) / 2, z0 + RAIL_H / 2])
+        parts.append(rail)
     m = trimesh.boolean.union(parts, engine="manifold")
     cuts = [cav]
     for hx, hy in HOLES:
