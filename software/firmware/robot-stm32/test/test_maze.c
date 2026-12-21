@@ -1,210 +1,176 @@
 /*
- * ctl_maze.c / ctl_search.c を PC 上で動かすテスト。
- * 本物の迷路（乱数で作る）の中を、壁センサの値だけを渡して探索させ、
- *   - 壁にぶつからない
- *   - 行ける区画の壁をすべて正しく覚える
- *   - スタートに戻って終わる
- * を確かめる。
+ * maze.c を PC 上で動かすテスト。
  *   make -C test     （software/firmware/robot-stm32 で実行）
+ *
+ * でたらめな迷路（中心について点対称に 2 つの陣地に分かれる）を作り、
+ * にせの機体を走らせて次を確かめる。
+ *   - ボールの区画まで、壁を通り抜けずに着く（行き止まりからも戻れる）
+ *   - 投げる場所を見つけられる
+ *   - 見つけた投げる場所は、本当に相手陣地との間の壁で、外周の壁ではない
  */
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include "config.h"
-#include "ctl_maze.h"
-#include "ctl_search.h"
+#include "maze.h"
+
+#define N MAZE_SIZE
+#define TRIALS 2000
 
 static int failures = 0;
+#define FAIL(...) do { printf("NG: " __VA_ARGS__); printf("\n"); failures++; } while (0)
 
-static void check(const char *name, int ok) {
-	if (!ok) {
-		printf("NG: %s\n", name);
-		failures++;
-	}
+#include "sim_maze.h"
+
+/* ---- にせの機体 ---- */
+static cell_t pos;
+static dir_t heading;
+static int steps;
+
+static void sense(void) {
+	maze_update(pos, heading,
+			twall(pos.x, pos.y, DIR_LEFT(heading)),
+			twall(pos.x, pos.y, heading),
+			twall(pos.x, pos.y, DIR_RIGHT(heading)));
 }
 
-/* ------------------------------------------------------------------ */
-/* 本物の迷路                                                            */
-/* ------------------------------------------------------------------ */
-static uint8_t truth[MAZE_SIZE_X][MAZE_SIZE_Y];   /* ビット = 向き、1 = 壁あり */
-
-static int in_maze(int x, int y) {
-	return x >= 0 && x < MAZE_SIZE_X && y >= 0 && y < MAZE_SIZE_Y;
+/* goals のどれかへ行く。着いたら 1、行けないと分かったら 0、壁を通り抜けたら -1 */
+static int go(const cell_t *goals, int n) {
+	for (int guard = 0; guard < 2000; guard++) {
+		maze_flood(goals, n);
+		if (maze_dist(pos) == 0) return 1;
+		int d = maze_next_dir(pos, heading);
+		if (d < 0) return 0;
+		if (twall(pos.x, pos.y, d)) return -1;     /* 地図では通れるのに、本当は壁がある */
+		heading = (dir_t)d;
+		pos = maze_neighbor(pos, heading);
+		if (!ours[pos.x][pos.y]) return -1;      /* 相手陣地に入った */
+		steps++;
+		sense();
+	}
+	return 0;
 }
 
-static int truth_wall(int x, int y, int d) {
-	if (!in_maze(x, y)) {
-		return 1;
-	}
-	return (truth[x][y] >> d) & 1;
-}
-
-static void truth_set(int x, int y, int d, int on) {
-	int nx = x + maze_dx(d), ny = y + maze_dy(d), b = maze_turn_dir(d, 2);
-	if (on) {
-		truth[x][y] |= (uint8_t)(1 << d);
-		if (in_maze(nx, ny)) truth[nx][ny] |= (uint8_t)(1 << b);
-	} else {
-		truth[x][y] &= (uint8_t)~(1 << d);
-		if (in_maze(nx, ny)) truth[nx][ny] &= (uint8_t)~(1 << b);
-	}
-}
-
-/* 陣地（x の範囲）の中に、穴掘り法で迷路を作る。loops 個だけ壁を抜いて、ループも作る */
-static void make_maze(unsigned seed, int x0, int x1, int loops) {
-	static int stack_x[MAZE_SIZE_X * MAZE_SIZE_Y], stack_y[MAZE_SIZE_X * MAZE_SIZE_Y];
-	static uint8_t seen[MAZE_SIZE_X][MAZE_SIZE_Y];
-	srand(seed);
-	memset(truth, 0x0F, sizeof truth);
-	memset(seen, 0, sizeof seen);
-	int top = 0;
-	stack_x[top] = MAZE_START_X;
-	stack_y[top] = MAZE_START_Y;
-	top++;
-	seen[MAZE_START_X][MAZE_START_Y] = 1;
-	while (top > 0) {
-		int x = stack_x[top - 1], y = stack_y[top - 1];
-		int dirs[4], n = 0;
-		for (int d = 0; d < 4; d++) {
-			int nx = x + maze_dx(d), ny = y + maze_dy(d);
-			if (nx >= x0 && nx < x1 && ny >= 0 && ny < MAZE_SIZE_Y && !seen[nx][ny]) {
-				dirs[n++] = d;
-			}
-		}
-		if (n == 0) {
-			top--;
-			continue;
-		}
-		int d = dirs[rand() % n];
-		truth_set(x, y, d, 0);
-		x += maze_dx(d);
-		y += maze_dy(d);
-		seen[x][y] = 1;
-		stack_x[top] = x;
-		stack_y[top] = y;
-		top++;
-	}
-	for (int i = 0; i < loops; i++) {
-		int x = x0 + rand() % (x1 - x0 - 1), y = rand() % (MAZE_SIZE_Y - 1);
-		truth_set(x, y, (rand() & 1) ? MAZE_EAST : MAZE_NORTH, 0);
-	}
-}
-
-/* ------------------------------------------------------------------ */
-/* 探索させる                                                            */
-/* ------------------------------------------------------------------ */
-typedef struct {
-	search_cmd_t result;
-	int moves;
-	int bumped;
-} sim_result_t;
-
-static sim_result_t simulate(void) {
-	sim_result_t r = { SEARCH_FAILED, 0, 0 };
-	search_start();
-	for (int i = 0; i < 5000; i++) {
-		int x = search_x(), y = search_y(), h = search_heading();
-		search_cmd_t c = search_step(truth_wall(x, y, h), truth_wall(x, y, maze_turn_dir(h, -1)),
-				truth_wall(x, y, maze_turn_dir(h, 1)));
-		if (c == SEARCH_DONE || c == SEARCH_FAILED) {
-			r.result = c;
-			break;
-		}
-		if (c == SEARCH_LOOK_BACK) {
-			continue;
-		}
-		/* 動いた先へ、本物の迷路で行けたか（壁を通り抜けていないか） */
-		int d = search_heading();
-		if (truth_wall(x, y, d) || search_x() != x + maze_dx(d) || search_y() != y + maze_dy(d)) {
-			r.bumped++;
-		}
-	}
-	r.moves = search_moves();
-	return r;
-}
-
-/* スタートから行ける区画の壁を、地図が正しく覚えているか */
+/* 地図の壁が、本当の壁と食い違っていないか */
 static int map_matches_truth(void) {
-	static uint8_t reach[MAZE_SIZE_X][MAZE_SIZE_Y];
-	static int qx[MAZE_SIZE_X * MAZE_SIZE_Y], qy[MAZE_SIZE_X * MAZE_SIZE_Y];
-	memset(reach, 0, sizeof reach);
-	int head = 0, tail = 0;
-	qx[tail] = MAZE_START_X;
-	qy[tail] = MAZE_START_Y;
-	tail++;
-	reach[MAZE_START_X][MAZE_START_Y] = 1;
-	int ok = 1;
-	while (head < tail) {
-		int x = qx[head], y = qy[head];
-		head++;
-		for (int d = 0; d < 4; d++) {
-			if (!maze_is_known(x, y, d) || maze_is_wall(x, y, d) != truth_wall(x, y, d)) {
-				ok = 0;
+	for (int x = 0; x < N; x++)
+		for (int y = 0; y < N; y++)
+			for (int d = 0; d < 4; d++) {
+				cell_t c = { (int8_t)x, (int8_t)y };
+				if (maze_known(c, (dir_t)d) && maze_wall(c, (dir_t)d) != twall(x, y, d)) return 0;
 			}
-			int nx = x + maze_dx(d), ny = y + maze_dy(d);
-			if (!truth_wall(x, y, d) && in_maze(nx, ny) && !reach[nx][ny]) {
-				reach[nx][ny] = 1;
-				qx[tail] = nx;
-				qy[tail] = ny;
-				tail++;
-			}
-		}
-	}
-	return ok;
+	return 1;
 }
 
-static void test_flood_basics(void) {
+/* 相手陣地と判定した区画が、本当に相手陣地か */
+static int opponent_matches_truth(void) {
+	for (int x = 0; x < N; x++)
+		for (int y = 0; y < N; y++) {
+			cell_t c = { (int8_t)x, (int8_t)y };
+			if (maze_is_opponent(c) && ours[x][y]) return 0;
+		}
+	return 1;
+}
+
+/* 本当の迷路に、投げる場所（1 つ手前から壁なしで、相手陣地との壁に向ける）があるか */
+static int true_spot_exists(void) {
+	for (int x = 0; x < N; x++)
+		for (int y = 0; y < N; y++)
+			for (int d = 0; d < 4; d++) {
+				int bx = x + DX[d], by = y + DY[d], fx = x - DX[d], fy = y - DY[d];
+				if (!in(bx, by) || !in(fx, fy)) continue;
+				if (ours[x][y] && !ours[bx][by] && ours[fx][fy] && !twall(fx, fy, d)) return 1;
+			}
+	return 0;
+}
+
+static void test_basics(void) {
 	maze_init();
-	maze_clear_targets();
-	maze_add_target(3, 3);
-	maze_flood();
-	check("壁のない地図: 歩数はマンハッタン距離", maze_steps(0, 0) == 6);
-	check("仕切りの向こうへは行けない", maze_steps(MAZE_DIVIDER_X, 0) == MAZE_UNREACHABLE);
+	cell_t c = { 0, 0 };
+	if (!maze_wall(c, DIR_S) || !maze_wall(c, DIR_W)) FAIL("外周の壁が入っていない");
+	if (maze_known(c, DIR_N)) FAIL("最初は内側の壁は分からない");
+	maze_update(c, DIR_N, 1, 0, 1);   /* 北を向いて、左（西）壁あり・前なし・右（東）壁あり */
+	if (!maze_open(c, DIR_N)) FAIL("前の壁なしが入っていない");
+	if (!maze_wall(c, DIR_E)) FAIL("右の壁が入っていない");
+	if (!maze_wall((cell_t){ 1, 0 }, DIR_W)) FAIL("隣の区画の側にも壁を書いていない");
+	maze_set_wall(c, DIR_W, 0);
+	if (!maze_wall(c, DIR_W)) FAIL("外周の壁が消えた");
+	if (!maze_is_opponent((cell_t){ N - 1, N - 1 })) FAIL("通った区画の反対側が相手陣地にならない");
+	if (maze_is_opponent((cell_t){ 1, 1 })) FAIL("通っていない区画の反対側が相手陣地になった");
+	if (DIR_LEFT(DIR_N) != DIR_W || DIR_RIGHT(DIR_N) != DIR_E || DIR_BACK(DIR_E) != DIR_W)
+		FAIL("向きの計算がおかしい");
+}
 
-	int dir = -1;
-	check("同じ歩数ならまっすぐ", maze_next(0, 0, MAZE_NORTH, &dir) == MAZE_FORWARD && dir == MAZE_NORTH);
-	maze_set_wall(0, 0, MAZE_NORTH, 1);
-	maze_flood();
-	check("前に壁があれば右（東）へ", maze_next(0, 0, MAZE_NORTH, &dir) == MAZE_RIGHT && dir == MAZE_EAST);
-	check("となりの区画にも壁が入る", maze_is_wall(0, 1, MAZE_SOUTH) && maze_is_known(0, 1, MAZE_SOUTH));
-	check("目標にいれば ARRIVED", maze_next(3, 3, MAZE_NORTH, &dir) == MAZE_ARRIVED);
+static void test_runs(void) {
+	int reached = 0, found = 0, total_steps = 0, search_steps = 0, no_spot = 0;
+	for (unsigned t = 0; t < TRIALS; t++) {
+		make_maze(1000 + t, 5);
+		maze_init();
+		pos = (cell_t){ 0, 0 };
+		heading = DIR_N;
+		steps = 0;
+		sense();
 
-	maze_observe(2, 2, MAZE_EAST, 1, 0, 1);   /* 東を向いて: 前(東)=壁、左(北)=なし、右(南)=壁 */
-	check("observe: 前", maze_is_wall(2, 2, MAZE_EAST));
-	check("observe: 左", maze_is_known(2, 2, MAZE_NORTH) && !maze_is_wall(2, 2, MAZE_NORTH));
-	check("observe: 右", maze_is_wall(2, 2, MAZE_SOUTH));
-	check("observe: 後ろはまだ分からない", !maze_is_known(2, 2, MAZE_WEST));
+		/* 1. ボールの区画（自分の陣地のどこか）へ行く */
+		cell_t ball;
+		do {
+			ball.x = (int8_t)(rand() % N);
+			ball.y = (int8_t)(rand() % N);
+		} while (!ours[ball.x][ball.y]);
+		int r = go(&ball, 1);
+		if (r < 0) { FAIL("迷路 %u: 壁を通り抜けた / 相手陣地に入った", t); continue; }
+		if (r == 0) { FAIL("迷路 %u: ボールの区画 (%d,%d) に着けない", t, ball.x, ball.y); continue; }
+		reached++;
+		total_steps += steps;
+
+		/* 2. 投げる場所を探す */
+		int s0 = steps;
+		throw_spot_t spots[64];
+		int ns = 0;
+		for (int round = 0; round < 200; round++) {
+			ns = maze_find_throw_spots(spots, 64);
+			if (ns > 0) break;
+			cell_t goals[N * N];
+			int ng = maze_throw_search_goals(pos, goals, N * N);
+			if (ng == 0) break;
+			r = go(goals, ng > N * N ? N * N : ng);
+			if (r < 0) { FAIL("迷路 %u: 探す途中で壁を通り抜けた", t); break; }
+			if (r == 0) continue;   /* 途中で行けないと分かった。選び直す */
+		}
+		if (ns == 0) {
+			if (true_spot_exists()) FAIL("迷路 %u: 投げる場所があるのに見つからない", t);
+			else no_spot++;
+			continue;
+		}
+		found++;
+
+		/* 3. 投げる場所まで行けて、その場所が正しいか */
+		cell_t froms[64];
+		int nf = ns > 64 ? 64 : ns;
+		for (int i = 0; i < nf; i++) froms[i] = spots[i].from;
+		r = go(froms, nf);
+		if (r != 1) { FAIL("迷路 %u: 投げる場所に行けない", t); continue; }
+		search_steps += steps - s0;
+		for (int i = 0; i < nf; i++) {
+			throw_spot_t sp = spots[i];
+			cell_t a = maze_neighbor(sp.from, sp.dir);
+			cell_t b = maze_neighbor(a, sp.dir);
+			if (!in(b.x, b.y)) FAIL("迷路 %u: 外周の壁に向けて投げる", t);
+			else if (ours[b.x][b.y]) FAIL("迷路 %u: 壁の向こうが相手陣地でない", t);
+			else if (!twall(a.x, a.y, sp.dir)) FAIL("迷路 %u: 投げる先に壁がない", t);
+			else if (twall(sp.from.x, sp.from.y, sp.dir)) FAIL("迷路 %u: 目の前に壁がある", t);
+			else if (!ours[sp.from.x][sp.from.y] || !ours[a.x][a.y]) FAIL("迷路 %u: 投げる場所が自分の陣地でない", t);
+		}
+		if (!map_matches_truth()) FAIL("迷路 %u: 地図が本当の壁と食い違う", t);
+		if (!opponent_matches_truth()) FAIL("迷路 %u: 自分の陣地を相手陣地と判定した", t);
+	}
+	printf("迷路 %d 個: ボールに着いた %d、投げる場所に着いた %d、投げる場所がそもそもない %d\n",
+			TRIALS, reached, found, no_spot);
+	if (reached) printf("  ボールまで平均 %.1f 区画、そこから投げる場所まで平均 %.1f 区画\n",
+			(double)total_steps / reached, found ? (double)search_steps / found : 0.0);
 }
 
 int main(void) {
-	test_flood_basics();
-
-	/* いろいろな迷路で探索 */
-	int x0 = 0, x1 = (MAZE_DIVIDER_X > 0) ? MAZE_DIVIDER_X : MAZE_SIZE_X;
-	int max_moves = 0, total = 0, n = 0;
-	for (unsigned seed = 1; seed <= 200; seed++) {
-		make_maze(seed, x0, x1, (int)(seed % 4) * 8);
-		sim_result_t r = simulate();
-		char name[80];
-		snprintf(name, sizeof name, "seed %u: スタートに戻って終わる", seed);
-		check(name, r.result == SEARCH_DONE && search_x() == MAZE_START_X && search_y() == MAZE_START_Y);
-		snprintf(name, sizeof name, "seed %u: 壁にぶつからない", seed);
-		check(name, r.bumped == 0);
-		snprintf(name, sizeof name, "seed %u: 行ける区画の壁をすべて正しく覚えた", seed);
-		check(name, map_matches_truth());
-		if (r.moves > max_moves) max_moves = r.moves;
-		total += r.moves;
-		n++;
-	}
-	printf("迷路 %d 個: 区画を移った回数 平均 %d、最大 %d（陣地は %d 区画）\n",
-			n, total / n, max_moves, (x1 - x0) * MAZE_SIZE_Y);
-
-	/* 例を 1 つ表示 */
-	make_maze(7, x0, x1, 8);
-	simulate();
-	printf("\n例（seed 7）の探索後の地図:\n");
-	maze_print(search_x(), search_y(), search_heading());
-
+	test_basics();
+	test_runs();
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);
 	return failures ? 1 : 0;
 }

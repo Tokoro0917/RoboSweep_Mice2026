@@ -1,7 +1,7 @@
 /*
  * app.c
  *
- * リモコン操作（受信用 ESP32 の robot_receiver.ino と組み合わせて使う）
+ * リモコン操作（受信用 ESP32 の robot-receiver.ino と組み合わせて使う）
  *   X / B   : 押している間、前進 / 後退（前進は横の壁で補正）
  *   Y / A   : 押している間、左 / 右にその場で回る
  *   F       : アームを下ろしてつかむ（ファン ON）
@@ -10,18 +10,22 @@
  *   Back    : ファン ON / OFF
  * リモコンの信号が LINK_TIMEOUT_MS 途切れたら止まる。
  *
- * 迷路の自律走行（app_maze.h）
- *   前のセンサ 2 つに手をかざし、LED_1 が速く点滅したら離すと、1 秒後に探索を始める。
+ * 迷路の探索（app_explore.h。リモコンのモードで使う）
+ *   前のセンサ 2 つに手をかざし、LED_1 がとても速く点滅したら離すと、1 秒後に走り出す。
  *   走っている間にリモコンのボタンを押すと止まる。
+ *
+ * config.h の ROBOT_MODE を ROBOT_MODE_AUTO にすると、リモコンの代わりに自律で動く（app_auto.c）。
  *
  * LED
  *   LED_1  : 動作中は 1 秒ごとに点滅。電池が少ないと速く点滅
- *            迷路: 手を離せば走り出すときは とても速く点滅、走り出す直前と走行中は点灯
+ *            （探索: 手を離せば走り出すときは とても速く点滅、走り出す直前と走行中は点灯）
  *   LED_2  : リモコンの信号が届いている間は点灯
+ *            （自律のとき: ゲート待ちは点灯、走行中は消灯、終わったら速く点滅、行き詰まったらゆっくり点滅）
  *   LED_T1 : モーターを励磁している間は点灯
  *
  * ログ（USART2、115200bps、LOG_INTERVAL_MS ごと）
- *   ms,電池[mV],前右,右,左,前左,x[mm],y[mm],角度[0.1deg],速さ[mm/s],回転[deg/s],ボタン
+ *   ms,電池[mV],前右,右,左,前左,x[mm],y[mm],角度[0.1deg],速さ[mm/s],回転[deg/s],ボタン,
+ *   ボール（0 = 見えない / 1 = 見えた / 2 = 端で切れている / - = カメラから届いていない）,向き[deg],距離[cm]
  *   （CubeIDE の初期設定では printf で小数を出せないので、すべて整数で出す）
  */
 
@@ -39,9 +43,10 @@
 #include "drv_led.h"
 #include "ctl_motion.h"
 #include "app_arm.h"
-#include "app_maze.h"
+#include "app_auto.h"
+#include "app_explore.h"
+#include "app_console.h"
 
-static uint8_t prev_buttons = 0;
 static uint32_t battery_low_ms = 0;
 static int battery_low = 0;
 
@@ -51,11 +56,16 @@ void app_init(void) {
 	stepper_init();
 	motion_init();
 	arm_init();
-	app_maze_init();
 	link_init();
+	console_init();   /* USB シリアルからのコマンド（アームの角度を合わせる） */
+#if ROBOT_MODE == ROBOT_MODE_AUTO
+	auto_init();
+#else
+	app_explore_init();
+#endif
 #if LOG_ENABLE
 	printf("\r\nMySWEEP1 start\r\n");
-	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn\r\n");
+	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn,ball,ball_deg,ball_cm\r\n");
 #endif
 	/* 1ms ごとの制御割り込み（TIM6 → app_control_tick）を動かし始める。
 	 * これがないと壁センサも走行の制御も動かない。準備がすべて終わってから最後に呼ぶ */
@@ -70,6 +80,9 @@ void app_control_tick(void) {
 /* ------------------------------------------------------------------ */
 /* リモコン                                                             */
 /* ------------------------------------------------------------------ */
+#if ROBOT_MODE != ROBOT_MODE_AUTO
+static uint8_t prev_buttons = 0;
+
 static int is_drive(uint8_t b) {
 	return b == LINK_BTN_UP || b == LINK_BTN_DOWN || b == LINK_BTN_LEFT || b == LINK_BTN_RIGHT;
 }
@@ -110,6 +123,7 @@ static void remote_control(uint8_t b) {
 		stepper_disable();
 	}
 }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* 状態の表示                                                           */
@@ -127,34 +141,48 @@ static void update_battery(uint32_t now) {
 }
 
 static void update_leds(uint32_t now) {
-	app_maze_state_t m = app_maze_state();
-	if (m == APP_MAZE_READY) {
-		led_set(LED_1, (now % 100) < 50);
-	} else if (m == APP_MAZE_COUNTDOWN || m == APP_MAZE_RUNNING) {
-		led_set(LED_1, 1);
-	} else {
-		uint32_t period = battery_low ? 200 : 1000;
-		led_set(LED_1, (now % period) < period / 2);
+	uint32_t period = battery_low ? 200 : 1000;
+	led_set(LED_1, (now % period) < period / 2);
+#if ROBOT_MODE == ROBOT_MODE_AUTO
+	switch (auto_status()) {
+	case AUTO_WAIT_GATE: led_set(LED_2, 1); break;
+	case AUTO_RUNNING:   led_set(LED_2, 0); break;
+	case AUTO_DONE:      led_set(LED_2, (now % 200) < 100); break;
+	case AUTO_STUCK:     led_set(LED_2, (now % 1000) < 500); break;
 	}
+#else
 	led_set(LED_2, link_is_alive());
+	if (app_explore_state() == EXPLORE_READY) {
+		led_set(LED_1, (now % 100) < 50);
+	} else if (app_explore_is_active()) {
+		led_set(LED_1, 1);
+	}
+#endif
 	led_set(LED_T1, stepper_is_enabled());
 }
 
 static void log_status(uint32_t now) {
 #if LOG_ENABLE
 	static uint32_t last = 0;
-	if (now - last < LOG_INTERVAL_MS) {
+	if (now - last < LOG_INTERVAL_MS || !console_log_enabled()) {
 		return;
 	}
 	last = now;
 	pose_t p = motion_pose();
-	printf("%lu,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%02X\r\n",
+	link_ball_t b;
+	int have_ball = link_ball(&b);
+	printf("%lu,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%02X,",
 			(unsigned long)now, (long)(battery_voltage() * 1000.0f),
 			(long)ir_get(IR_FRONT_RIGHT), (long)ir_get(IR_RIGHT),
 			(long)ir_get(IR_LEFT), (long)ir_get(IR_FRONT_LEFT),
 			(long)p.x, (long)p.y, (long)(p.theta * 10.0f),
 			(long)motion_speed(), (long)motion_turn_speed(),
 			link_buttons());
+	if (have_ball) {
+		printf("%u,%d,%u\r\n", b.found, b.deg, b.cm);
+	} else {
+		printf("-,,\r\n");
+	}
 #else
 	(void)now;
 #endif
@@ -162,20 +190,24 @@ static void log_status(uint32_t now) {
 
 void app_loop(void) {
 	uint32_t now = time_ms();
-	uint8_t buttons = link_buttons();
 
-	int was_active = app_maze_is_active();
-	app_maze_update(now, buttons);
-	if (was_active && !app_maze_is_active()) {
-		/* リモコンのボタンで止めたとき、そのボタンでアームなどが動かないようにする */
-		prev_buttons = buttons;
+#if ROBOT_MODE == ROBOT_MODE_AUTO
+	auto_loop();
+#else
+	uint8_t buttons = link_buttons();
+	int was_active = app_explore_is_active();
+	app_explore_update(now, buttons);
+	if (was_active && !app_explore_is_active()) {
+		prev_buttons = buttons;   /* 探索を止めたボタンで、アームなどが動かないようにする */
 	}
-	if (!app_maze_is_active()) {
-		remote_control(buttons);   /* 迷路を走っている間は、リモコンで動かさない */
+	if (!app_explore_is_active()) {
+		remote_control(buttons);
 	}
+#endif
 	arm_update();
 
 	update_battery(now);
 	update_leds(now);
+	console_update();
 	log_status(now);
 }

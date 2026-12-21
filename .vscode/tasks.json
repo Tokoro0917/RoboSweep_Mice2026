@@ -35,7 +35,7 @@
       "problemMatcher": []
     },
     {
-      "label": "STM32: PC でテスト（走行の計算・壁の補正・迷路の探索）",
+      "label": "STM32: PC でテスト（走行の計算・壁の補正）",
       "type": "process",
       "command": "make",
       "args": ["-C", "test", "CC=gcc"],
