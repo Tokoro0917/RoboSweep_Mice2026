@@ -10,8 +10,13 @@
  *   Back    : ファン ON / OFF
  * リモコンの信号が LINK_TIMEOUT_MS 途切れたら止まる。
  *
+ * 迷路の自律走行（app_maze.h）
+ *   前のセンサ 2 つに手をかざし、LED_1 が速く点滅したら離すと、1 秒後に探索を始める。
+ *   走っている間にリモコンのボタンを押すと止まる。
+ *
  * LED
  *   LED_1  : 動作中は 1 秒ごとに点滅。電池が少ないと速く点滅
+ *            迷路: 手を離せば走り出すときは とても速く点滅、走り出す直前と走行中は点灯
  *   LED_2  : リモコンの信号が届いている間は点灯
  *   LED_T1 : モーターを励磁している間は点灯
  *
@@ -34,6 +39,7 @@
 #include "drv_led.h"
 #include "ctl_motion.h"
 #include "app_arm.h"
+#include "app_maze.h"
 
 static uint8_t prev_buttons = 0;
 static uint32_t battery_low_ms = 0;
@@ -45,6 +51,7 @@ void app_init(void) {
 	stepper_init();
 	motion_init();
 	arm_init();
+	app_maze_init();
 	link_init();
 #if LOG_ENABLE
 	printf("\r\nMySWEEP1 start\r\n");
@@ -120,8 +127,15 @@ static void update_battery(uint32_t now) {
 }
 
 static void update_leds(uint32_t now) {
-	uint32_t period = battery_low ? 200 : 1000;
-	led_set(LED_1, (now % period) < period / 2);
+	app_maze_state_t m = app_maze_state();
+	if (m == APP_MAZE_READY) {
+		led_set(LED_1, (now % 100) < 50);
+	} else if (m == APP_MAZE_COUNTDOWN || m == APP_MAZE_RUNNING) {
+		led_set(LED_1, 1);
+	} else {
+		uint32_t period = battery_low ? 200 : 1000;
+		led_set(LED_1, (now % period) < period / 2);
+	}
 	led_set(LED_2, link_is_alive());
 	led_set(LED_T1, stepper_is_enabled());
 }
@@ -148,8 +162,17 @@ static void log_status(uint32_t now) {
 
 void app_loop(void) {
 	uint32_t now = time_ms();
+	uint8_t buttons = link_buttons();
 
-	remote_control(link_buttons());
+	int was_active = app_maze_is_active();
+	app_maze_update(now, buttons);
+	if (was_active && !app_maze_is_active()) {
+		/* リモコンのボタンで止めたとき、そのボタンでアームなどが動かないようにする */
+		prev_buttons = buttons;
+	}
+	if (!app_maze_is_active()) {
+		remote_control(buttons);   /* 迷路を走っている間は、リモコンで動かさない */
+	}
 	arm_update();
 
 	update_battery(now);

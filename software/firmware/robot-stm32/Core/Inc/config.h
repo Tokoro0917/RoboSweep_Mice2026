@@ -98,6 +98,44 @@
 #define IR_FRONT_TOO_NEAR       2500
 
 /* ================================================================== */
+/* 迷路の探索（app_maze.c / ctl_search.c / ctl_maze.c）                  */
+/* ================================================================== */
+/* 迷路の大きさ [区画] */
+#define MAZE_SIZE_X             16
+#define MAZE_SIZE_Y             16
+
+/* 陣地の仕切り。x = MAZE_DIVIDER_X - 1 と MAZE_DIVIDER_X の間に、最初から壁があることにする。
+ * 16 × 16 を左右半分に分けるなら 8。仕切りを入れないなら 0 */
+#define MAZE_DIVIDER_X          8
+
+/* スタートの区画と向き（MAZE_NORTH / EAST / SOUTH / WEST）。
+ * 機体は、この区画の中央に、この向きで置く。左の陣地の左下なら (0, 0) で北向き */
+#define MAZE_START_X            0
+#define MAZE_START_Y            0
+#define MAZE_START_DIR          MAZE_NORTH
+
+/* 区画を移る回数の上限（地図がおかしくなって回り続けるのを防ぐ） */
+#define MAZE_MAX_MOVES          1000
+
+/* 1 区画進むとき（区画ごとに止まる） */
+#define MAZE_SPEED              250.0f  /* mm/s */
+#define MAZE_ACCEL              1000.0f /* mm/s^2 */
+#define MAZE_WALL_CONTROL       1       /* 横の壁で補正する */
+
+/* その場で回るとき */
+#define MAZE_TURN_SPEED         180.0f  /* deg/s */
+#define MAZE_TURN_ACCEL         720.0f  /* deg/s^2 */
+
+/* 止まってから壁を見るまでの待ち時間（車体の揺れが収まるのを待つ） */
+#define MAZE_SETTLE_MS          100
+
+/* スタートの合図: 前のセンサ 2 つに手をかざして MAZE_HAND_HOLD_MS 待ち、手を離すと、
+ * MAZE_START_DELAY_MS 後に探索を始める。IR_HAND は手が近いときの値（要調整） */
+#define IR_HAND                 3000
+#define MAZE_HAND_HOLD_MS       500
+#define MAZE_START_DELAY_MS     1000
+
+/* ================================================================== */
 /* 電池                                                                */
 /* ================================================================== */
 /* 分圧比（回路図・ネットリストで R4 = 100k、R5 = 22k を確認済み） */
