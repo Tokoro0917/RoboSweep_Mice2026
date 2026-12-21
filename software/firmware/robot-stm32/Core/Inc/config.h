@@ -198,6 +198,30 @@
 #define AUTO_APPROACH_MM        61.0f
 
 /* ================================================================== */
+/* 迷路の探索（ROBOT_MODE_REMOTE のとき、手をかざすと始まる。app_explore.c） */
+/* ================================================================== */
+/* スタートの区画と向きは AUTO_START_* を使う */
+
+/* 区画を移る回数の上限（地図がおかしくなって走り続けるのを防ぐ） */
+#define EXPLORE_MAX_MOVES       1000
+
+/* 1 区画進むとき（区画ごとに止まる） */
+#define EXPLORE_SPEED           250.0f  /* mm/s */
+#define EXPLORE_ACCEL           1000.0f /* mm/s^2 */
+#define EXPLORE_WALL_CONTROL    1       /* 横の壁で補正する */
+/* その場で回るとき */
+#define EXPLORE_TURN_SPEED      180.0f  /* deg/s */
+#define EXPLORE_TURN_ACCEL      720.0f  /* deg/s^2 */
+/* 止まってから壁を見るまでの待ち時間（車体の揺れが収まるのを待つ） */
+#define EXPLORE_SETTLE_MS       100
+
+/* スタートの合図: 前のセンサ 2 つに手をかざして EXPLORE_HAND_HOLD_MS 待ち、手を離すと、
+ * EXPLORE_START_DELAY_MS 後に走り出す。IR_HAND は手が近いときの値（要調整） */
+#define IR_HAND                 3000
+#define EXPLORE_HAND_HOLD_MS    500
+#define EXPLORE_START_DELAY_MS  1000
+
+/* ================================================================== */
 /* アーム（RS204MD）  角度は 0.1deg 単位、時間は 10ms 単位               */
 /* ================================================================== */
 #define SERVO_ID_LOWER          1   /* 根元 */
@@ -251,7 +275,9 @@
 /* ================================================================== */
 /* ログ（USART2、115200bps）                                           */
 /* ================================================================== */
+#ifndef LOG_ENABLE   /* テストで外から変えられるようにしている */
 #define LOG_ENABLE              1
+#endif
 #define LOG_INTERVAL_MS         100
 
 #endif /* INC_CONFIG_H_ */

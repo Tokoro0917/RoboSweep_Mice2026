@@ -10,10 +10,15 @@
  *   Back    : ファン ON / OFF
  * リモコンの信号が LINK_TIMEOUT_MS 途切れたら止まる。
  *
+ * 迷路の探索（app_explore.h。リモコンのモードで使う）
+ *   前のセンサ 2 つに手をかざし、LED_1 がとても速く点滅したら離すと、1 秒後に走り出す。
+ *   走っている間にリモコンのボタンを押すと止まる。
+ *
  * config.h の ROBOT_MODE を ROBOT_MODE_AUTO にすると、リモコンの代わりに自律で動く（app_auto.c）。
  *
  * LED
  *   LED_1  : 動作中は 1 秒ごとに点滅。電池が少ないと速く点滅
+ *            （探索: 手を離せば走り出すときは とても速く点滅、走り出す直前と走行中は点灯）
  *   LED_2  : リモコンの信号が届いている間は点灯
  *            （自律のとき: ゲート待ちは点灯、走行中は消灯、終わったら速く点滅、行き詰まったらゆっくり点滅）
  *   LED_T1 : モーターを励磁している間は点灯
@@ -39,6 +44,7 @@
 #include "ctl_motion.h"
 #include "app_arm.h"
 #include "app_auto.h"
+#include "app_explore.h"
 #include "app_console.h"
 
 static uint32_t battery_low_ms = 0;
@@ -54,6 +60,8 @@ void app_init(void) {
 	console_init();   /* USB シリアルからのコマンド（アームの角度を合わせる） */
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	auto_init();
+#else
+	app_explore_init();
 #endif
 #if LOG_ENABLE
 	printf("\r\nMySWEEP1 start\r\n");
@@ -144,6 +152,11 @@ static void update_leds(uint32_t now) {
 	}
 #else
 	led_set(LED_2, link_is_alive());
+	if (app_explore_state() == EXPLORE_READY) {
+		led_set(LED_1, (now % 100) < 50);
+	} else if (app_explore_is_active()) {
+		led_set(LED_1, 1);
+	}
 #endif
 	led_set(LED_T1, stepper_is_enabled());
 }
@@ -181,7 +194,15 @@ void app_loop(void) {
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	auto_loop();
 #else
-	remote_control(link_buttons());
+	uint8_t buttons = link_buttons();
+	int was_active = app_explore_is_active();
+	app_explore_update(now, buttons);
+	if (was_active && !app_explore_is_active()) {
+		prev_buttons = buttons;   /* 探索を止めたボタンで、アームなどが動かないようにする */
+	}
+	if (!app_explore_is_active()) {
+		remote_control(buttons);
+	}
 #endif
 	arm_update();
 
