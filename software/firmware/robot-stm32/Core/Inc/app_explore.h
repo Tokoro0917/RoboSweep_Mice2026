@@ -2,7 +2,7 @@
  * app_explore.h
  *
  * 迷路の探索。行ける区画の壁を全部見て、スタートに戻る。
- * リモコンのモード（ROBOT_MODE_REMOTE）で使う。ボールは扱わない（それは app_auto.c）。
+ * リモコンのモード（ROBOT_MODE_REMOTE）で、EXPLORE_ENABLE が 1 のときだけ使う（練習用）。ボールは扱わない（それは app_auto.c）。
  * ctl_search の決めた動きを、ctl_motion で実際に走らせる。
  *
  * 走り方（区画ごとに止まる）

@@ -2,6 +2,7 @@
  * config.h
  *
  * 機体のパラメータ。調整するときは、基本的にこのファイルだけを書き換える。
+ * 壁センサのしきい値だけは、機体ごとの sensor_auto.h / sensor_remote.h に書く。
  *
  * 単位: 距離 mm / 速度 mm/s / 加速度 mm/s^2 / 角度 deg / 角速度 deg/s / 時間 ms
  * 向き: 前が +、左回りが +
@@ -9,6 +10,16 @@
 
 #ifndef INC_CONFIG_H_
 #define INC_CONFIG_H_
+
+/* ================================================================== */
+/* 動かし方（自律機とリモコン機はハードが同じ。プログラムだけ変える）       */
+/* make flash-auto / flash-remote なら、ここを書き換えなくてよい            */
+/* ================================================================== */
+#define ROBOT_MODE_REMOTE       0   /* リモコンで操作する */
+#define ROBOT_MODE_AUTO         1   /* 自律で動く（app_auto.c） */
+#ifndef ROBOT_MODE   /* make flash-auto などで外から決められる */
+#define ROBOT_MODE              ROBOT_MODE_REMOTE
+#endif
 
 /* ================================================================== */
 /* 制御周期                                                            */
@@ -78,13 +89,13 @@
 /* LED を切り替えてから ADC で測るまでの待ち時間 [us] */
 #define IR_SETTLE_US            20
 
-/* 壁があるとみなす値（要調整：ログを見て決める） */
-#define IR_WALL_SIDE            1500
-#define IR_WALL_FRONT           450
-
-/* 区画の中央にいるときの横センサの値（要調整） */
-#define IR_CENTER_LEFT          2500
-#define IR_CENTER_RIGHT         2500
+/* センサの値は機体ごとに違うので、しきい値（IR_WALL_*、IR_CENTER_*、IR_FRONT_TOO_NEAR、IR_HAND）は
+ * 機体ごとのファイルに書く。書き込むプログラム（ROBOT_MODE）で自動で切り替わる */
+#if ROBOT_MODE == ROBOT_MODE_AUTO
+#include "sensor_auto.h"
+#else
+#include "sensor_remote.h"
+#endif
 
 /* 1 回の測定でこれ以上増えたら、壁の切れ目などで値が跳ねたとみなして使わない */
 #define IR_JUMP_LIMIT           100
@@ -94,8 +105,6 @@
 #define WALL_KD                 0.0f
 #define WALL_REF_SPEED          300.0f  /* この速度のときにゲインが 1 倍 */
 #define WALL_MAX_CORRECTION     60.0f   /* 補正の上限 [mm/s] */
-/* 前壁にこれより近いときは横の壁制御をしない */
-#define IR_FRONT_TOO_NEAR       2500
 
 /* ================================================================== */
 /* 電池                                                                */
@@ -119,15 +128,6 @@
 
 /* 受信用 ESP32 から何も届かない時間がこれを超えたら止まる。0 で無効 */
 #define LINK_TIMEOUT_MS         500
-
-/* ================================================================== */
-/* 動かし方（自律機とリモコン機はハードが同じ。ここだけ変えて書き込む）     */
-/* ================================================================== */
-#define ROBOT_MODE_REMOTE       0   /* リモコンで操作する */
-#define ROBOT_MODE_AUTO         1   /* 自律で動く（app_auto.c） */
-#ifndef ROBOT_MODE   /* make CFLAGS_EXTRA=-DROBOT_MODE=1 のように外からも決められる */
-#define ROBOT_MODE              ROBOT_MODE_REMOTE
-#endif
 
 /* ================================================================== */
 /* 自律走行（ROBOT_MODE_AUTO のときだけ使う）                           */
@@ -198,8 +198,14 @@
 #define AUTO_APPROACH_MM        61.0f
 
 /* ================================================================== */
-/* 迷路の探索（ROBOT_MODE_REMOTE のとき、手をかざすと始まる。app_explore.c） */
+/* 迷路の探索（ROBOT_MODE_REMOTE で EXPLORE_ENABLE が 1 のとき。app_explore.c） */
 /* ================================================================== */
+/* 1 = 手をかざすと探索を始める（練習用。make flash-explore）。
+ * 試合では必ず 0 にする。スタートゲートが開いたときに、手を離したと間違えて走り出すことがある */
+#ifndef EXPLORE_ENABLE
+#define EXPLORE_ENABLE          0
+#endif
+
 /* スタートの区画と向きは AUTO_START_* を使う */
 
 /* 区画を移る回数の上限（地図がおかしくなって走り続けるのを防ぐ） */
@@ -216,8 +222,7 @@
 #define EXPLORE_SETTLE_MS       100
 
 /* スタートの合図: 前のセンサ 2 つに手をかざして EXPLORE_HAND_HOLD_MS 待ち、手を離すと、
- * EXPLORE_START_DELAY_MS 後に走り出す。IR_HAND は手が近いときの値（要調整） */
-#define IR_HAND                 3000
+ * EXPLORE_START_DELAY_MS 後に走り出す。手が近いときの値 IR_HAND は sensor_remote.h */
 #define EXPLORE_HAND_HOLD_MS    500
 #define EXPLORE_START_DELAY_MS  1000
 

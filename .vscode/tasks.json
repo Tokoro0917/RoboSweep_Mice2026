@@ -1,9 +1,21 @@
 {
-  // Ctrl+Shift+B でビルドして書き込み。ほかのタスクは「ターミナル → タスクの実行」から選ぶ
+  // Ctrl+Shift+B で機体を選び、ビルドして書き込み。ほかのタスクは「ターミナル → タスクの実行」から選ぶ
   "version": "2.0.0",
   "options": {
     "cwd": "${workspaceFolder}/software/firmware/robot-stm32"
   },
+  "inputs": [
+    {
+      "id": "robot",
+      "type": "pickString",
+      "description": "どの機体に書き込みますか？（つないだ機体をよく確かめる）",
+      "options": [
+        { "label": "自律機", "value": "auto" },
+        { "label": "リモコン機", "value": "remote" },
+        { "label": "練習用: 迷路の探索（手をかざすと走り出す）", "value": "explore" }
+      ]
+    }
+  ],
   "tasks": [
     {
       "label": "STM32: ビルド",
@@ -20,7 +32,7 @@
       "label": "STM32: 書き込み（ST-LINK）",
       "type": "process",
       "command": "make",
-      "args": ["-j8", "flash"],
+      "args": ["-j8", "flash-${input:robot}"],
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": {
         "base": "$gcc",
