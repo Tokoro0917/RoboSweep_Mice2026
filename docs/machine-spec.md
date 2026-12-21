@@ -189,10 +189,10 @@ STM32 は `link_ball()` で読みます。`BALL_TIMEOUT_MS`（300ms）より古�
 前のリモコン用プログラムは引き継がず、一から書き直しました。前のプログラムから使ったのは、ピンの割り当て、サーボの通信形式、アームの角度といった「ハードの事実」だけです。
 
 ```
-app.c            いちばん上。リモコン操作・LED・ログ。config.h の ROBOT_MODE で自律走行に切り替える
+app.c            いちばん上。リモコン操作・LED・ログ。make flash-auto / flash-remote で自律機とリモコン機を書き分ける
  ├ app_auto.c    自律走行。ゲート待ち → ボールの隣へ → つかむ → 投げる場所へ → 投げる
  │  └ maze.c     迷路の地図、行き先までの道順（足立法）、投げる場所の選び方。ハードに触らない
- ├ app_explore.c 迷路の探索（リモコンのモードで、手をかざすと始まる）。壁を全部見てスタートに戻る
+ ├ app_explore.c 迷路の探索（練習用。make flash-explore で書き込み、手をかざすと始まる）。壁を全部見てスタートに戻る
  │  └ ctl_search.c  探索の進め方。地図と道順は maze.c を使う
  ├ app_console.c PC のシリアルターミナルからのコマンド（アームの角度を合わせる）。文字の受信は drv_console.c
  ├ app_arm.c     アームとファンの動作（つかむ・持ち上げる・ホーム・投げる）。待っている間もほかの処理は止まらない
@@ -206,7 +206,8 @@ drv_fan.c        吸引ファン（TIM4 の PWM）
 drv_link.c       受信用 ESP32 からのボタン（UART4）
 drv_led.c        基板の LED
 drv_time.c       時間（ms と us）
-config.h         調整する値はすべてここ
+config.h         調整する値はここ
+sensor_auto.h / sensor_remote.h  壁センサのしきい値（自律機 / リモコン機）
 ```
 
 `ctl_` は計算をする部分、`drv_` はハードを直接動かす部分です。`main.c` などの CubeMX が作るファイルは、`USER CODE` の中で上の関数を呼ぶだけにしています。
@@ -282,11 +283,11 @@ maze,moves,x,y,dir,left,front,right,cmd
   - Y（左）のボタンで左に回るか
   - 前進中に横の壁に近づいたとき、壁から離れる向きに直るか
   - 違っていたら `config.h` の `STEPPER_SWAP_WHEELS`・`STEPPER_*_DIR_FORWARD_HIGH`・`IR_*` を直す
-- [ ] ログ（USART2）が出るか。壁センサの値を見て `IR_WALL_SIDE`・`IR_WALL_FRONT`・`IR_CENTER_*` を決める
+- [ ] ログ（USART2）が出るか。壁センサの値を **2 台それぞれ** で見て、`IR_WALL_SIDE`・`IR_WALL_FRONT`・`IR_CENTER_*` を決める（自律機は `sensor_auto.h`、リモコン機は `sensor_remote.h`）
 - [ ] アーム（F・R・L）と吸引ファン（Back）が前と同じように動くか
 - [ ] タイヤの直径と、左右のタイヤの間隔。1区画（180mm）進ませて、実際に進んだ距離を測る
 - [ ] SLA7073 の分割の設定（今は 1パルスで 0.9度 回るとして計算している）
-- [ ] 迷路の探索（[使い方](../software/firmware/README.md#迷路を探索させるリモコンのモードのまま)）
+- [ ] 迷路の探索（[使い方](../software/firmware/README.md#迷路を探索させる練習用)）
   - 手をかざしたときの前のセンサの値を見て `IR_HAND` を決める（前の壁では反応しない値にする）
   - 区画の中央で、壁を正しく判定できるか（ログの `maze,` の行の left / front / right）
   - 何区画か走って、区画の中央からずれていかないか

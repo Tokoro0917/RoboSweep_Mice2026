@@ -10,7 +10,7 @@
  *   Back    : ファン ON / OFF
  * リモコンの信号が LINK_TIMEOUT_MS 途切れたら止まる。
  *
- * 迷路の探索（app_explore.h。リモコンのモードで使う）
+ * 迷路の探索（app_explore.h。リモコンのモードで、config.h の EXPLORE_ENABLE が 1 のときだけ）
  *   前のセンサ 2 つに手をかざし、LED_1 がとても速く点滅したら離すと、1 秒後に走り出す。
  *   走っている間にリモコンのボタンを押すと止まる。
  *
@@ -60,11 +60,11 @@ void app_init(void) {
 	console_init();   /* USB シリアルからのコマンド（アームの角度を合わせる） */
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	auto_init();
-#else
+#elif EXPLORE_ENABLE
 	app_explore_init();
 #endif
 #if LOG_ENABLE
-	printf("\r\nMySWEEP1 start\r\n");
+	printf("\r\nMySWEEP1 start (%s)\r\n", ROBOT_MODE == ROBOT_MODE_AUTO ? "auto" : EXPLORE_ENABLE ? "remote + explore" : "remote");
 	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn,ball,ball_deg,ball_cm\r\n");
 #endif
 	/* 1ms ごとの制御割り込み（TIM6 → app_control_tick）を動かし始める。
@@ -152,11 +152,13 @@ static void update_leds(uint32_t now) {
 	}
 #else
 	led_set(LED_2, link_is_alive());
+#if EXPLORE_ENABLE
 	if (app_explore_state() == EXPLORE_READY) {
 		led_set(LED_1, (now % 100) < 50);
 	} else if (app_explore_is_active()) {
 		led_set(LED_1, 1);
 	}
+#endif
 #endif
 	led_set(LED_T1, stepper_is_enabled());
 }
@@ -194,6 +196,7 @@ void app_loop(void) {
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	auto_loop();
 #else
+#if EXPLORE_ENABLE
 	uint8_t buttons = link_buttons();
 	int was_active = app_explore_is_active();
 	app_explore_update(now, buttons);
@@ -203,6 +206,9 @@ void app_loop(void) {
 	if (!app_explore_is_active()) {
 		remote_control(buttons);
 	}
+#else
+	remote_control(link_buttons());
+#endif
 #endif
 	arm_update();
 

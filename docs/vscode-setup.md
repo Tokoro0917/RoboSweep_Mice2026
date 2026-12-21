@@ -5,7 +5,7 @@ STM32CubeIDE は使いません。
 
 | やりたいこと | VS Code での操作 |
 | --- | --- |
-| ビルドして書き込み | `Ctrl+Shift+B`（タスク「STM32: 書き込み（ST-LINK）」） |
+| ビルドして書き込み | `Ctrl+Shift+B` →「自律機」か「リモコン機」を選ぶ（タスク「STM32: 書き込み（ST-LINK）」） |
 | ビルドだけ | 「ターミナル → タスクの実行」→「STM32: ビルド」 |
 | デバッグ | `F5`（ビルド → 書き込みのあと、`main` で止まる） |
 | PC でテスト | 「ターミナル → タスクの実行」→「STM32: PC でテスト（走行の計算・壁の補正）」 |
@@ -53,9 +53,10 @@ STM32CubeIDE は使いません。
 
 ## 3. 書き込みとデバッグ
 
-- **書き込み**：`Ctrl+Shift+B`（タスク「STM32: 書き込み（ST-LINK）」）を押すと、ビルドしてから書き込み、照合して、リセットします。ターミナルに `File download complete` と `Download verified successfully` が出れば成功です
+- **書き込み**：`Ctrl+Shift+B`（タスク「STM32: 書き込み（ST-LINK）」）を押して機体を選ぶと、ビルドしてから書き込み、照合して、リセットします。ターミナルに `File download complete` と `Download verified successfully` が出れば成功です
   - 進み具合のバーが「ﾛﾛﾛ…」と文字化けしますが、書き込みには関係ありません
 - **デバッグ**：`F5` を押すと、ビルド → 書き込みのあと `main()` の最初で止まります
+  - 書き込まれるのは `config.h` の `ROBOT_MODE` のプログラム（初期設定はリモコン機）です。終わったら `Ctrl+Shift+B` で機体に合うものを書き直してください
   - 初めてのときは、ST の拡張機能が STM32F446 の部品データ（レジスタの一覧）をダウンロードするので、少し待ちます
   - 止まっている間はモーターの制御も止まります。機体は浮かせておいてください
 
@@ -99,7 +100,8 @@ STM32CubeIDE は使いません。
 ```powershell
 cd software\firmware\robot-stm32
 make          # ビルド
-make flash    # ビルドして書き込む
+make flash-auto     # 自律機に書き込む
+make flash-remote   # リモコン機に書き込む
 make clean    # build/ を消す
 make -C test CC=gcc   # PC でテスト（Mac / Linux では CC=gcc はなくてよい）
 ```
