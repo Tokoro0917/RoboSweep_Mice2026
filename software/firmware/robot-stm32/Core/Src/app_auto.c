@@ -16,6 +16,10 @@
 #include <math.h>
 
 /* 何をしているか */
+#if AUTO_SCAN_STEP_DEG <= 0 || 90 % AUTO_SCAN_STEP_DEG != 0
+#error "AUTO_SCAN_STEP_DEG は 90 の約数（45 や 90）にする"
+#endif
+
 typedef enum {
 	ST_WAIT_GATE,
 	ST_PLAN,        /* 次にすることを決める */
