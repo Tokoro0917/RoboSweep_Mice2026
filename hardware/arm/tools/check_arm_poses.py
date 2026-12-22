@@ -32,12 +32,12 @@ STEP = "hardware/cad/Mice_Sweep_full.step"
 FLOOR = -3.4
 STEP_PSI = 25.0
 TURN_CENTER = (-3.2, -7.75)          # 回る中心（車軸の真ん中）(x, y)
-CATCH_BALL = (-3.15, 111.47, FLOOR + 35.0)   # つかむ姿勢でのボールの中心（make_bracket.py）
+CATCH_BALL = (-3.15, 105.95, FLOOR + 35.0)   # つかむ姿勢（腕 30°・吸着ユニット -19°）でのボールの中心
 BALL_R = 35.0
 
 # config.h を読まないときの姿勢 [度]
 POSES = {
-    "CATCH_PRE": (70.0, -9.5), "CATCH": (24.5, -9.5), "HOME": (90.0, 90.0), "SCAN": (85.0, 100.0),
+    "CATCH_PRE": (70.0, -19.0), "CATCH": (30.0, -19.0), "HOME": (90.0, 90.0), "SCAN": (85.0, 100.0),
     "THROW_READY": (135.0, 50.0), "THROW_U": (135.0, 30.0), "THROW_END": (60.0, 30.0),
 }
 
