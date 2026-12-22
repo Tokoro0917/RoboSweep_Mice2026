@@ -16,7 +16,7 @@
 確かめること
   - 腕（サーボ1・2 の本体、連結部品、カメラの台、カメラ）と、機体（台・基板・ステー・電池ケースなど）
   - 吸着ユニット（金具・ホーン・インペラ・モーター）と、機体・腕
-  - ボールを持っている動き（つかむ → 構える → 投げる）は、ボールも
+  - ボールを持っている動き（つかむ → 構える → 持ったまま見る → 投げる）は、ボールも
   - つかみに行くとき、吸着ユニットが床のボールを横から押さないか
   - ホームの姿勢で、床から 55mm より下に、回る中心から 80mm より外へ出る物がないか（その場で回っても壁に当たらない）
 """
@@ -185,7 +185,7 @@ def main():
     ok = True
     print("\n姿勢")
     for k, (phi, psi) in poses.items():
-        wb = k.startswith("THROW") and k != "THROW_END"
+        wb = (k.startswith("THROW") and k != "THROW_END") or k == "SCAN"   # 見回す姿勢は、ボールを持ったまま見ることもある
         b = bad(phi, psi, wb)
         zmin = pts(phi, psi)[:, 2].min()
         print(f"  {k:12s} φ={phi:6.1f} ψ={psi:6.1f}  {'当たらない' if not b else '当たる: ' + str(b[:3])}  いちばん低い所 {zmin:.1f}mm")
@@ -209,7 +209,9 @@ def main():
              ("つかむ → 構える（ボールあり）", P["CATCH"], P["THROW_READY"], True),
              ("構える → 先端を振る（ボールあり）", P["THROW_READY"], P["THROW_U"], True),
              ("先端を振る → 根元を振る（ボールあり）", P["THROW_U"], P["THROW_END"], True),
-             ("投げたあと → 見回す", P["THROW_END"], P["SCAN"], False)]
+             ("投げたあと → 見回す", P["THROW_END"], P["SCAN"], False),
+             ("構える → 持ったまま見る（ボールあり）", P["THROW_READY"], P["SCAN"], True),
+             ("持ったまま見る → 構える（ボールあり）", P["SCAN"], P["THROW_READY"], True)]
     for k in ("CATCH", "CATCH_PRE", "SCAN", "THROW_END", "THROW_READY"):   # ホーム: 腕を先に、次に吸着ユニット
         mid = (P["HOME"][0], P[k][1])
         moves.append((f"{k} → ホーム（腕）", P[k], mid, k == "CATCH"))
