@@ -70,6 +70,15 @@ static const step_t SEQ_CARRY[] = {
 	{ ACT_END, 0, 0, 0 },
 };
 
+/* ボールを持ったまま見る: 見回す姿勢にする。ファンはそのまま（つかめたかをカメラで確かめる） */
+static const step_t SEQ_LOOK[] = {
+	{ ACT_TORQUE_ON, 0, 0, 0 },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_SCAN_PHI), ARM_SCAN_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_SCAN_PSI), ARM_SCAN_TIME },
+	{ ACT_WAIT, ARM_SCAN_WAIT_MS, 0, 0 },
+	{ ACT_END, 0, 0, 0 },
+};
+
 /* 見回す: ファンを止め、腕を上げて吸着ユニットを後ろへ倒す（サーボ1 に付けたカメラが前を向く） */
 static const step_t SEQ_SCAN[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
@@ -93,7 +102,7 @@ static int16_t clamp_angle(int v) {
 
 /* 決まった動作の角度のうち、サーボが動ける範囲の外にあるものの数（起動のときに確かめる） */
 int arm_out_of_range(void) {
-	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN };
+	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN, SEQ_LOOK };
 	int n = 0;
 	for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		for (const step_t *s = all[i]; s->action != ACT_END; s++) {
@@ -128,6 +137,7 @@ static int start(const step_t *s) {
 int arm_catch(void) { return start(SEQ_CATCH); }
 int arm_home(void)  { return start(SEQ_HOME); }
 int arm_throw(void) { return start(SEQ_THROW); }
+int arm_look(void) { return start(SEQ_LOOK); }
 int arm_carry(void) { return start(SEQ_CARRY); }
 int arm_scan(void) { return start(SEQ_SCAN); }
 

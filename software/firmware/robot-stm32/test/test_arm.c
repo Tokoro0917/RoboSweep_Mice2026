@@ -65,6 +65,12 @@ int main(void) {
 	CHECK(last_angle(SERVO_ID_LOWER) == clampv(ARM_LOWER(ARM_SCAN_PHI)) && last_angle(SERVO_ID_UPPER) == clampv(ARM_UPPER(ARM_SCAN_PSI)), "見回す: 角度がちがう");
 	CHECK(fan == 0, "見回す: ファンが OFF にならない");
 
+	/* ボールを持ったまま見る: 見回す姿勢で、ファンは ON のまま */
+	run(arm_catch);
+	run(arm_look);
+	CHECK(last_angle(SERVO_ID_LOWER) == clampv(ARM_LOWER(ARM_SCAN_PHI)) && last_angle(SERVO_ID_UPPER) == clampv(ARM_UPPER(ARM_SCAN_PSI)), "持ったまま見る: 角度がちがう");
+	CHECK(fan == 1, "持ったまま見る: ファンが止まった（ボールを落とす）");
+
 	run(arm_throw);
 	CHECK(last_angle(SERVO_ID_LOWER) == clampv(ARM_LOWER(ARM_THROW_PHI)) && last_angle(SERVO_ID_UPPER) == clampv(ARM_UPPER(ARM_THROW_PSI)), "投げる: 最後の角度がちがう");
 

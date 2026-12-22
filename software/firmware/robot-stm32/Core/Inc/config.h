@@ -175,6 +175,16 @@
 #define AUTO_SCAN_LOOK_MS       600   /* 1 方向でカメラの結果を集める時間 */
 #define AUTO_SCAN_SETTLE_MS     300   /* 回り終わってから結果を使い始めるまで（回っている途中の画像の結果と、腕の揺れを捨てる） */
 #define AUTO_SCAN_STEP_DEG      45    /* 見回すときに 1 回で回る角度。90 だと斜めの区画が画角（±33°）に入らない。90 の約数にする */
+/*
+ * つかめたかの確かめ: つかんで区画の中央へ下がったら、ボールを持ったまま（ファン ON）見回す姿勢にして前を見る。
+ * 前の区画にボールがまだ見えたら、つかみ損ねたので、腕をホームへ戻して（ファン OFF）つかみ直す。
+ * 持っているボールと吸着ユニットは、カメラの見える範囲に入らない（CAD で確認）
+ */
+#define AUTO_CATCH_CHECK        1
+#define AUTO_CATCH_CHECK_MS     500   /* 結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
+#define AUTO_CATCH_CHECK_CM     25    /* これより近くに見えたら、つかみ損ねた（前の区画のボールはカメラから約 13cm、その先の区画は約 31cm） */
+#define AUTO_CATCH_CHECK_DEG    20    /* 向きがこれより正面に近いとき */
+#define AUTO_CATCH_RETRY        2     /* つかみ直す回数。それでもだめならそのボールはあきらめる */
 #define AUTO_CAM_AHEAD_MM       46.0f /* 見回す姿勢で、カメラが車軸より前にある距離（CAD から） */
 #define AUTO_MAX_BALLS          8     /* ねらうボールの数の上限（最初のボール + 見つけたボール） */
 

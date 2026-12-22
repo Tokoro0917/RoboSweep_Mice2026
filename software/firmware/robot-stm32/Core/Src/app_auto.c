@@ -31,6 +31,9 @@ typedef enum {
 	ST_CATCH,       /* つかんでいる */
 	ST_LIFT,        /* 持ち上げている */
 	ST_BACK,        /* 区画の中央へ戻っている */
+	ST_CHECK_ARM,   /* つかめたかを見るために、ボールを持ったまま腕を上げている */
+	ST_CHECK_LOOK,  /* 前の区画にボールが残っていないか、カメラで見ている */
+	ST_CHECK_DONE,  /* 腕を戻している（つかめた: 構える姿勢へ / つかみ損ねた: ホームへ） */
 	ST_THROW,       /* 投げている */
 	ST_HOME,        /* アームを戻している */
 	ST_SCAN_ARM,    /* 見回す姿勢へ腕を上げている */
@@ -61,6 +64,10 @@ static int scan_k;             /* 見回しの何方向目か */
 static int scan_off;           /* 見回しで、heading からさらに左へ回っている角度 [deg]（0 か AUTO_SCAN_STEP_DEG の倍数、90 未満） */
 static float scan_angle0;      /* 見回しを始めたときの motion_angle() */
 static int scan_turned;        /* 見回しで、ここまでに回るはずの角度 [deg] */
+static int catch_retries;      /* つかみ直した回数（全部で。確認用） */
+static int catch_given_up;     /* つかめずにあきらめたボールの数（確認用） */
+static int catch_tries;        /* 今のボールをつかみ直した回数 */
+static int catch_missed;       /* つかみ損ねた（前の区画にボールが見えた） */
 static int scan_seen;          /* この方向でボールが見えた */
 static int8_t scan_deg;
 static uint8_t scan_cm;
@@ -97,6 +104,8 @@ void auto_init(void) {
 	throws = 0;
 	ball_count = AUTO_BALL_COUNT;
 	found_count = 0;
+	catch_retries = 0;
+	catch_given_up = 0;
 	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
 		balls[i].x = BALLS[i][0];
 		balls[i].y = BALLS[i][1];
@@ -107,6 +116,7 @@ void auto_init(void) {
 	next_cell = pos;
 	temp_avoid_on = 0;
 	retry_at = 0;
+	catch_tries = 0;
 	last_send = 0;
 	goal = GOAL_BALL;
 	gate_seen = 0;
@@ -132,6 +142,8 @@ dir_t auto_heading(void) { return heading; }
 int auto_throw_count(void) { return throws; }
 int auto_ball_index(void) { return ball_index; }
 int auto_found_count(void) { return found_count; }
+int auto_catch_retry_count(void) { return catch_retries; }
+int auto_catch_given_up(void) { return catch_given_up; }
 
 static int same(cell_t a, cell_t b) {
 	return a.x == b.x && a.y == b.y;
@@ -258,6 +270,14 @@ static void start_state(state_t s) {
 	state = s;
 }
 
+/* つかめた: 投げる場所へ向かう */
+static void catch_done(void) {
+	catch_tries = 0;
+	maze_set_avoid(ball_cell(ball_index), 0);   /* もうボールはない */
+	goal = GOAL_THROW;
+	state = ST_PLAN;
+}
+
 /* 見回し: 今の向きでカメラの結果を集め始める */
 static void scan_start(uint32_t now) {
 	scan_seen = 0;
@@ -278,7 +298,7 @@ static void scan_turn(int deg) {
 /*
  * カメラで見えたボール（向き deg [deg、左が +]、カメラからの距離 cm）を、ねらうボールに足す。
  * 区画の中央にいて heading からさらに scan_off 左を向き、カメラは車軸から AUTO_CAM_AHEAD_MM 前にあるとして、区画を求める。
- * 相手陣地と分かっている区画・自分の区画・もう入っている区画には足さない。
+ * 相手陣地と分かっている区画・自分の区画・もう入っている区画・もう 1 台が取りに行くボールの区画には足さない。
  */
 static void add_found_ball(int deg, int cm) {
 	float a0 = ((float)heading * 90.0f + (float)scan_off) * 3.14159265f / 180.0f;
@@ -293,6 +313,11 @@ static void add_found_ball(int deg, int cm) {
 	for (int i = 0; i < ball_count; i++) {
 		if (same(balls[i], c) && !ball_done[i]) {
 			return;   /* もう入っている */
+		}
+	}
+	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
+		if (same(balls[i], c) && AUTO_ROBOT_COUNT >= 2 && BALL_OWNER[i] != AUTO_ROBOT_ID) {
+			return;   /* もう 1 台が取りに行くボール（取り合いにならないように、こちらは拾わない） */
 		}
 	}
 	if (ball_count >= AUTO_MAX_BALLS) {
@@ -318,6 +343,9 @@ static int pick_ball(void) {
 		cell_t b = ball_cell(i);
 		maze_flood(&b, 1);
 		if (maze_dist(pos) != MAZE_DIST_INF) {
+			if (ball_index != i) {
+				catch_tries = 0;
+			}
 			ball_index = i;
 			return 1;
 		}
@@ -587,9 +615,56 @@ void auto_loop(void) {
 
 	case ST_BACK:
 		if (!motion_is_busy()) {
-			maze_set_avoid(ball_cell(ball_index), 0);   /* もうボールはない */
-			goal = GOAL_THROW;
-			state = ST_PLAN;
+#if AUTO_CATCH_CHECK
+			if (arm_look()) {
+				state = ST_CHECK_ARM;
+			}
+#else
+			catch_done();
+#endif
+		}
+		break;
+
+	case ST_CHECK_ARM:
+		if (!arm_is_busy()) {
+			catch_missed = 0;
+			t0 = now;
+			state = ST_CHECK_LOOK;
+		}
+		break;
+
+	case ST_CHECK_LOOK: {
+		link_ball_t b;
+		int got = link_ball(&b);
+		if (now - t0 < AUTO_SCAN_SETTLE_MS) {
+			break;
+		}
+		if (got && b.found && b.cm < AUTO_CATCH_CHECK_CM && b.deg <= AUTO_CATCH_CHECK_DEG && b.deg >= -AUTO_CATCH_CHECK_DEG) {
+			catch_missed = 1;   /* 前の区画にボールが残っている */
+		}
+		if (now - t0 >= AUTO_SCAN_SETTLE_MS + AUTO_CATCH_CHECK_MS) {
+			if (catch_missed ? arm_home() : arm_carry()) {   /* つかみ損ねたら、ファンを止めてホームへ */
+				state = ST_CHECK_DONE;
+			}
+		}
+		break;
+	}
+
+	case ST_CHECK_DONE:
+		if (!arm_is_busy()) {
+			if (!catch_missed) {
+				catch_done();
+			} else if (catch_tries < AUTO_CATCH_RETRY) {
+				catch_tries++;
+				catch_retries++;
+				goal = GOAL_BALL;   /* 同じボールをつかみ直す（隣の区画にいるので、向いて近づく） */
+				state = ST_PLAN;
+			} else {
+				catch_tries = 0;
+				catch_given_up++;
+				ball_done[ball_index] = 1;   /* あきらめる。区画は通らないまま */
+				next_ball();
+			}
 		}
 		break;
 

@@ -11,3 +11,4 @@ test/test_auto_scan
 test/test_console
 test/test_explore
 test/*.exe
+test/test_auto_catch
