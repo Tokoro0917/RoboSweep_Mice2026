@@ -78,10 +78,8 @@ int main(void) {
 	run(arm_catch);
 	for (int i = 0; i < n_moves; i++) CHECK(moves[i].angle <= ARM_SERVO_LIMIT && moves[i].angle >= -ARM_SERVO_LIMIT, "範囲の外へ送った (%d)", moves[i].angle);
 
-	int out = arm_out_of_range();
-	if (out > 0) {
-		printf("注意: config.h の ZERO / SIGN のままでは、範囲（±150°）の外になる角度が %d 個ある（範囲の端で止める）。実機で ZERO を合わせる\n", out);
-	}
+	/* config.h の姿勢が、ZERO / SIGN でサーボの範囲（±150°）の中に収まる（範囲の外は端で止められ、姿勢が変わる） */
+	CHECK(arm_out_of_range() == 0, "範囲（±150°）の外になる角度が %d 個ある（姿勢か ZERO を直す）", arm_out_of_range());
 	printf(fails ? "NG\n" : "すべて OK\n");
 	return fails ? 1 : 0;
 }
