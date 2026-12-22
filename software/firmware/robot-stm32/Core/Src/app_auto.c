@@ -31,6 +31,10 @@ typedef enum {
 	ST_CATCH,       /* つかんでいる */
 	ST_LIFT,        /* 持ち上げている */
 	ST_BACK,        /* 区画の中央へ戻っている */
+	ST_CONFIRM_ARM, /* 見回しで見つけたボール: 近づく前に、腕を上げて前の区画を見る */
+	ST_CONFIRM_UP,
+	ST_CONFIRM_LOOK,
+	ST_CONFIRM_DONE,
 	ST_CHECK_ARM,   /* つかめたかを見るために、ボールを持ったまま腕を上げている */
 	ST_CHECK_LOOK,  /* 前の区画にボールが残っていないか、カメラで見ている */
 	ST_CHECK_DONE,  /* 腕を戻している（つかめた: 構える姿勢へ / つかみ損ねた: ホームへ） */
@@ -66,6 +70,7 @@ static float scan_angle0;      /* 見回しを始めたときの motion_angle() 
 static int scan_turned;        /* 見回しで、ここまでに回るはずの角度 [deg] */
 static int catch_retries;      /* つかみ直した回数（全部で。確認用） */
 static int catch_given_up;     /* つかめずにあきらめたボールの数（確認用） */
+static int found_rejected;     /* 見回しで見つけたが、近くで見るとなかったボールの数（確認用） */
 static int catch_tries;        /* 今のボールをつかみ直した回数 */
 static int catch_missed;       /* つかみ損ねた（前の区画にボールが見えた） */
 static int scan_seen;          /* この方向でボールが見えた */
@@ -106,6 +111,7 @@ void auto_init(void) {
 	found_count = 0;
 	catch_retries = 0;
 	catch_given_up = 0;
+	found_rejected = 0;
 	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
 		balls[i].x = BALLS[i][0];
 		balls[i].y = BALLS[i][1];
@@ -144,6 +150,7 @@ int auto_ball_index(void) { return ball_index; }
 int auto_found_count(void) { return found_count; }
 int auto_catch_retry_count(void) { return catch_retries; }
 int auto_catch_given_up(void) { return catch_given_up; }
+int auto_found_rejected(void) { return found_rejected; }
 
 static int same(cell_t a, cell_t b) {
 	return a.x == b.x && a.y == b.y;
@@ -268,6 +275,11 @@ static void start_state(state_t s) {
 		break;
 	}
 	state = s;
+}
+
+/* 前の区画のボール（つかむ位置のボール）が見えたか。見回す姿勢で、正面の近くに AUTO_CATCH_CHECK_CM より近く */
+static int front_ball_seen(const link_ball_t *b) {
+	return b->found && b->cm < AUTO_CATCH_CHECK_CM && b->deg <= AUTO_CATCH_CHECK_DEG && b->deg >= -AUTO_CATCH_CHECK_DEG;
 }
 
 /* つかめた: 投げる場所へ向かう */
@@ -451,7 +463,8 @@ static void plan_goal(void) {
 		}
 		cell_t n = maze_neighbor(pos, (dir_t)d);
 		if (n.x == b.x && n.y == b.y) {
-			face((dir_t)d, ST_APPROACH);   /* 隣に着いた。ボールの方を向いてつかみに行く */
+			/* 隣に着いた。ボールの方を向いてつかみに行く（見回しで見つけたボールは、先に見て確かめる） */
+			face((dir_t)d, (AUTO_FOUND_CONFIRM && ball_by_camera[ball_index]) ? ST_CONFIRM_ARM : ST_APPROACH);
 		} else {
 			face((dir_t)d, ST_MOVE);
 		}
@@ -625,6 +638,48 @@ void auto_loop(void) {
 		}
 		break;
 
+	case ST_CONFIRM_ARM:
+		if (!arm_is_busy() && arm_scan()) {
+			state = ST_CONFIRM_UP;
+		}
+		break;
+
+	case ST_CONFIRM_UP:
+		if (!arm_is_busy()) {
+			catch_missed = 0;   /* ここでは「前の区画にボールが見えた」の意味で使う */
+			t0 = now;
+			state = ST_CONFIRM_LOOK;
+		}
+		break;
+
+	case ST_CONFIRM_LOOK: {
+		link_ball_t b;
+		int got = link_ball(&b);
+		if (now - t0 < AUTO_SCAN_SETTLE_MS) {
+			break;
+		}
+		if (got && front_ball_seen(&b)) {
+			catch_missed = 1;
+		}
+		if (now - t0 >= AUTO_SCAN_SETTLE_MS + AUTO_CATCH_CHECK_MS && arm_home()) {
+			state = ST_CONFIRM_DONE;
+		}
+		break;
+	}
+
+	case ST_CONFIRM_DONE:
+		if (!arm_is_busy()) {
+			if (catch_missed) {
+				start_state(ST_APPROACH);   /* ボールがある。つかみに行く */
+			} else {
+				found_rejected++;
+				ball_done[ball_index] = 1;   /* 見間違い。あきらめる */
+				maze_set_avoid(ball_cell(ball_index), 0);
+				next_ball();
+			}
+		}
+		break;
+
 	case ST_CHECK_ARM:
 		if (!arm_is_busy()) {
 			catch_missed = 0;
@@ -639,7 +694,7 @@ void auto_loop(void) {
 		if (now - t0 < AUTO_SCAN_SETTLE_MS) {
 			break;
 		}
-		if (got && b.found && b.cm < AUTO_CATCH_CHECK_CM && b.deg <= AUTO_CATCH_CHECK_DEG && b.deg >= -AUTO_CATCH_CHECK_DEG) {
+		if (got && front_ball_seen(&b)) {
 			catch_missed = 1;   /* 前の区画にボールが残っている */
 		}
 		if (now - t0 >= AUTO_SCAN_SETTLE_MS + AUTO_CATCH_CHECK_MS) {

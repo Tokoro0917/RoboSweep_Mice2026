@@ -63,7 +63,7 @@ static int holding;      /* ボールを持っている */
 static int held_init = -1, held_extra = -1;   /* 持っているボール（最初からあるボールの番号 / 投げ込まれたボールの番号） */
 static void drop_ball(void);
 static int empty_throw;  /* ボールを持たずに投げた回数 */
-static int missed_total, given_up_total, retried_total;
+static int missed_total, given_up_total, retried_total, rejected_total;
 static int scanning;   /* 腕を上げて見回す姿勢（カメラが前を向く） */
 int arm_catch(void) { if (!arm_start(ARM_CATCH, 1500)) return 0; scanning = 0; catches++; if (!catch_ok()) bad_catch++; return 1; }
 int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; scanning = 0; return 1; }
@@ -401,6 +401,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	if (empty_throw) FAIL("迷路 %u: ボールを持たずに投げた（つかみ損ねに気づかなかった）%d 回", seed, empty_throw);
 	retried_total += auto_catch_retry_count();
 	given_up_total += auto_catch_given_up();
+	rejected_total += auto_found_rejected();
 	if (auto_status() != AUTO_DONE && peer_on) {
 		/* もう 1 台とボールの区画を通らずに、自分のボールまで行けるか */
 		static const uint8_t owner2[AUTO_BALL_COUNT] = AUTO_BALL_OWNER;
@@ -449,7 +450,7 @@ int main(void) {
 	printf("迷路 %d 個: 全部投げて終わった %d（うち、ボールの区画を通らないと投げる場所に行けなかった %d）", TRIALS, done, pushed);
 	if (done) printf("（ゲートが開いてから平均 %.0f 秒）", (double)total / done / 1000.0);
 	if (blocked_ok) printf("、もう 1 台が唯一の道をふさいでいて待ち続けた %d", blocked_ok);
-	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個", extra_total, extra_got);
+	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個（近くで見るとなかったので、あきらめた %d 回）", extra_total, extra_got, rejected_total);
 	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回（うち、つかめていたのに落とした %d 回）、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, dropped_total, given_up_total);
 	printf("\n");
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);
