@@ -145,7 +145,7 @@ make -C software/firmware/robot-receiver/test
   4. ボールを 1 区画先（約 18cm）と 2 区画先（約 36cm）に置き、USB シリアルの `cm=` が合うように `ball_detect.h` の `BALL_CAM_HFOV_DEG`（横の画角）を変える。
   5. 照明を変えても、壁（白・赤）や床（黒）に反応しないか見る。反応するときは `BALL_HUE_*`・`BALL_SAT_MIN`・`BALL_VAL_MIN` を変える。
 - USB シリアルに 1 秒ごとに、1 秒の枚数（`fps=`）と 1 枚にかかった時間（`frame_ms=`）が出ます。
-- このプログラムは Arduino でのビルドをまだ確かめていません（ESP32 の部分をにせものに置き換えて、文法だけ確かめました）。
+- arduino-esp32 4.0.0 で、XIAO_ESP32S3（`HAS_CAMERA 1`、PSRAM: OPI）と XIAO_ESP32C3（`HAS_CAMERA 0`）のビルドが通ることを確かめました（実機での動作はまだ）。
 
 | リモコン | 動作 |
 | --- | --- |
