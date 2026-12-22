@@ -35,6 +35,7 @@
 | `fit_test_skirt.stl` | はめ込みの試験リング 4 つ（切り欠きの数 1 / 2 / 3 / 4 個 = すき間 +0.1 / 0 / −0.1 / −0.2mm）。印刷機を変えたときに選び直す | 95 × 95 × 7.0mm |
 | `robosweep_effector_upper.stl` | 上の部品（スカートなし）。テープで止める場合 | 67.3 × 41.3 × 21.2mm |
 | `robosweep_bracket.stl` | **取り付け金具**：サーボ2の両側のホーンに M2 × 4（左右。板の厚さ 1.6mm、中央の穴 Φ8）、吸着ユニットのアームに M3 × 2。ねじ板を下にして印刷（サポートなし） | 32.3 × 24.5 × 25.0mm |
+| `robosweep_effector_lower.step` / `_lower_cup1.step` / `_lower_cup2.step` / `_upper_fit-0.1.step` / `robosweep_impeller_d1.5_glue.step` | 吸着ユニット（下の部品・浅いカップ 2 つ・上の部品）とインペラ（くぼみ付き）の STEP。STL から寸法を測って引き直したもの（平面・円筒・なめらかな曲線の面。STL との違いは 0.02mm 以内）。`tools/export_step.py` で作る | — |
 | `robosweep_bracket.step` | 取り付け金具の STEP（平面・円筒・円弧の面。Fusion 360 で寸法を変えられる）。`hardware/tools/export_step.py` で作る | 同上 |
 | `robosweep_impeller_d1.5.stl` | **インペラ（軸穴 Φ1.5）【これを使う】**。P2S の試し刷りで、モーターの軸（Φ1.2）がちょうどよく入った | Φ30 × 8.5mm |
 | `robosweep_impeller_d1.3.stl` / `_d1.4.stl` / `_d1.2.stl` | インペラ（軸穴 Φ1.3 / Φ1.4 / 元の Φ1.2）。P2S ではきつかった。印刷機を変えたとき用 | Φ30 × 8.5mm |
@@ -47,6 +48,7 @@
 | `tools/add_press_fit.py` | 上の部品にはめ込みのスカートを付け、試験リングを作るスクリプト | — |
 | `tools/make_bracket.py` | 取り付け金具を作るスクリプト（寸法は機体全体の STEP「全体 v11」から） | — |
 | `tools/make_shallow_cup.py` | 下の部品の試作（浅いカップ 案 1 / 案 2）を作るスクリプト | — |
+| `tools/export_step.py` | 吸着ユニットとインペラの STEP を作るスクリプト（STL と比べて、ずれも表示する） | — |
 | `tools/render_images.py` | `images/` の画像（section / parts / impeller）を作るスクリプト | — |
 
 作り直すときは、`hardware/suction-effector` で次の順に実行します（`pip install trimesh manifold3d numpy shapely matplotlib`）。
