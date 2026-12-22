@@ -13,6 +13,7 @@
 | ファイル | 内容 | 大きさ |
 | --- | --- | --- |
 | `battery_case.stl` | ケース。床を下にして印刷（サポートなし。上の縁 4mm は張り出しになる）。約 21g | 86.2 × 56.8 × 30.2mm |
+| `battery_case.step` | 同じ形の STEP（平面・円筒の面。Fusion 360 で寸法を変えられる）。`hardware/tools/export_step.py` で作る | 同上 |
 | `battery_case_pose.stl` | 機体の座標に置いたもの（確認用） | — |
 | `tools/make_battery_case.py` | ケースを作るスクリプト。バッテリーの大きさ（`BAT`）やすき間（`GAP`）を変えて作り直せる | — |
 

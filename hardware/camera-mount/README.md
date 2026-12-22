@@ -14,6 +14,7 @@ XIAO ESP32S3 Sense のカメラ（ケーブルを延長したもの）を、**�
 | ファイル | 内容 | 大きさ |
 | --- | --- | --- |
 | `camera_mount.stl` | カメラの台。下の板を台に置いて印刷（サポートなし） | 20 × 20 × 3.6mm |
+| `camera_mount.step` | 同じ形の STEP（平面・円筒の面。Fusion 360 で寸法を変えられる）。`hardware/tools/export_step.py` で作る | 同上 |
 | `tools/make_camera_mount.py` | 台を作るスクリプト。カメラの大きさ（`CAM_W`）やすき間（`CAM_FIT`）を変えて作り直せる | — |
 
 ## 付け方
