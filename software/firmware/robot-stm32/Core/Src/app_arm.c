@@ -21,10 +21,18 @@ typedef struct {
 	int c;   /* MOVE: 時間 x10ms */
 } step_t;
 
+/* 姿勢の角度（CAD の角度、config.h）を、サーボに送る角度にする */
+#define LOWER(phi)  ARM_LOWER(phi)
+#define UPPER(psi)  ARM_UPPER(psi)
+
 static const step_t SEQ_CATCH[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, ARM_CATCH_UPPER, ARM_CATCH_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_CATCH_LOWER, ARM_CATCH_TIME },
+	/* ボールの上で構える */
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_CATCH_PSI), ARM_CATCH_PRE_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CATCH_PRE_PHI), ARM_CATCH_PRE_TIME },
+	{ ACT_WAIT, ARM_CATCH_PRE_WAIT_MS, 0, 0 },
+	/* 腕を下ろしてかぶせる */
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CATCH_PHI), ARM_CATCH_TIME },
 	{ ACT_WAIT, ARM_CATCH_WAIT_MS, 0, 0 },
 	{ ACT_FAN, 1, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
@@ -32,10 +40,10 @@ static const step_t SEQ_CATCH[] = {
 
 static const step_t SEQ_HOME[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_HOME_LOWER_FIRST, ARM_HOME_TIME },
+	/* 先に腕だけを動かす（吸着ユニットを回すのは、腕が上がってから） */
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_HOME_PHI), ARM_HOME_TIME },
 	{ ACT_WAIT, ARM_HOME_FIRST_WAIT_MS, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, ARM_HOME_UPPER, ARM_HOME_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_HOME_LOWER, ARM_HOME_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_HOME_PSI), ARM_HOME_TIME },
 	{ ACT_FAN, 0, 0, 0 },
 	{ ACT_WAIT, ARM_HOME_WAIT_MS, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
@@ -43,12 +51,12 @@ static const step_t SEQ_HOME[] = {
 
 static const step_t SEQ_THROW[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, ARM_THROW_READY_UPPER, ARM_THROW_READY_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_THROW_READY_LOWER, ARM_THROW_READY_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_READY_PSI), ARM_THROW_READY_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_READY_PHI), ARM_THROW_READY_TIME },
 	{ ACT_WAIT, ARM_THROW_READY_WAIT_MS, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, ARM_THROW_UPPER, ARM_THROW_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_PSI), ARM_THROW_TIME },
 	{ ACT_WAIT, ARM_THROW_UPPER_WAIT_MS, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_THROW_LOWER, ARM_THROW_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_PHI), ARM_THROW_TIME },
 	{ ACT_WAIT, ARM_THROW_END_WAIT_MS, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
 };
@@ -56,21 +64,46 @@ static const step_t SEQ_THROW[] = {
 /* 持ち上げて運ぶ: 投げる前の「構える」姿勢にする。ファンは ON のまま（自律走行用） */
 static const step_t SEQ_CARRY[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, ARM_THROW_READY_UPPER, ARM_THROW_READY_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_THROW_READY_LOWER, ARM_THROW_READY_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_READY_PSI), ARM_THROW_READY_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_READY_PHI), ARM_THROW_READY_TIME },
 	{ ACT_WAIT, ARM_THROW_READY_WAIT_MS, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
 };
 
-/* 見回す: ファンを止め、腕を上げて吸着ユニットを後ろへ倒す（サーボ2 に付けたカメラが前を向く） */
+/* 見回す: ファンを止め、腕を上げて吸着ユニットを後ろへ倒す（サーボ1 に付けたカメラが前を向く） */
 static const step_t SEQ_SCAN[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
 	{ ACT_FAN, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, ARM_SCAN_UPPER, ARM_SCAN_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, ARM_SCAN_LOWER, ARM_SCAN_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_SCAN_PSI), ARM_SCAN_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_SCAN_PHI), ARM_SCAN_TIME },
 	{ ACT_WAIT, ARM_SCAN_WAIT_MS, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
 };
+
+/* サーボが動ける範囲に収める（ZERO の合わせ方がまちがっていても、範囲の外へは送らない） */
+static int16_t clamp_angle(int v) {
+	if (v > ARM_SERVO_LIMIT) {
+		return ARM_SERVO_LIMIT;
+	}
+	if (v < -ARM_SERVO_LIMIT) {
+		return -ARM_SERVO_LIMIT;
+	}
+	return (int16_t)v;
+}
+
+/* 決まった動作の角度のうち、サーボが動ける範囲の外にあるものの数（起動のときに確かめる） */
+int arm_out_of_range(void) {
+	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN };
+	int n = 0;
+	for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+		for (const step_t *s = all[i]; s->action != ACT_END; s++) {
+			if (s->action == ACT_MOVE && (s->b > ARM_SERVO_LIMIT || s->b < -ARM_SERVO_LIMIT)) {
+				n++;
+			}
+		}
+	}
+	return n;
+}
 
 static const step_t *seq = NULL;
 static int step_index = 0;
@@ -121,7 +154,7 @@ void arm_update(void) {
 			servo_torque(SERVO_ID_UPPER, 1);
 			break;
 		case ACT_MOVE:
-			servo_move((uint8_t)s->a, (int16_t)s->b, (uint16_t)s->c);
+			servo_move((uint8_t)s->a, clamp_angle(s->b), (uint16_t)s->c);
 			break;
 		case ACT_WAIT:
 			wait_until = time_ms() + (uint32_t)s->a;

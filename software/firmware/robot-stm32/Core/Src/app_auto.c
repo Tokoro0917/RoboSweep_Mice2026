@@ -32,6 +32,7 @@ typedef enum {
 	ST_SCAN_ARM,    /* 見回す姿勢へ腕を上げている */
 	ST_SCAN_LOOK,   /* カメラの結果を集めている */
 	ST_SCAN_TURN,   /* 次の向きへ回っている */
+	ST_SCAN_ALIGN,  /* 見回し終わって、区画の向きにそろえている */
 	ST_SCAN_END,    /* 腕をホームへ戻している */
 	ST_DONE,
 	ST_STUCK,
@@ -53,6 +54,9 @@ static cell_t balls[AUTO_MAX_BALLS];
 static uint8_t ball_by_camera[AUTO_MAX_BALLS];   /* 1 = カメラで見つけた（行けなければあきらめる） */
 static int ball_count;
 static int scan_k;             /* 見回しの何方向目か */
+static int scan_off;           /* 見回しで、heading からさらに左へ回っている角度 [deg]（0 か AUTO_SCAN_STEP_DEG の倍数、90 未満） */
+static float scan_angle0;      /* 見回しを始めたときの motion_angle() */
+static int scan_turned;        /* 見回しで、ここまでに回るはずの角度 [deg] */
 static int scan_seen;          /* この方向でボールが見えた */
 static int8_t scan_deg;
 static uint8_t scan_cm;
@@ -258,13 +262,23 @@ static void scan_start(uint32_t now) {
 }
 
 /*
+ * 見回しで左へ deg 回る。1 回ごとに少し回りすぎる（0.4° くらい）ので、見回しを始めてから
+ * 本当に回った角度（motion_angle()）を見て、合計が「回るはずの角度」になるように回る（何回回ってもずれがたまらない）
+ */
+static void scan_turn(int deg) {
+	scan_turned += deg;
+	float rest = (float)scan_turned - (motion_angle() - scan_angle0);
+	motion_turn(rest, AUTO_TURN_SPEED, AUTO_TURN_ACCEL);
+}
+
+/*
  * カメラで見えたボール（向き deg [deg、左が +]、カメラからの距離 cm）を、ねらうボールに足す。
- * 区画の中央にいて heading を向き、カメラは車軸から AUTO_CAM_AHEAD_MM 前にあるとして、区画を求める。
+ * 区画の中央にいて heading からさらに scan_off 左を向き、カメラは車軸から AUTO_CAM_AHEAD_MM 前にあるとして、区画を求める。
  * 相手陣地と分かっている区画・自分の区画・もう入っている区画には足さない。
  */
 static void add_found_ball(int deg, int cm) {
-	float a0 = (float)heading * 90.0f * 3.14159265f / 180.0f;
-	float a1 = ((float)heading * 90.0f + (float)deg) * 3.14159265f / 180.0f;
+	float a0 = ((float)heading * 90.0f + (float)scan_off) * 3.14159265f / 180.0f;
+	float a1 = ((float)heading * 90.0f + (float)scan_off + (float)deg) * 3.14159265f / 180.0f;
 	float d = (float)cm * 10.0f;
 	float x = ((float)pos.x + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * cosf(a0) + d * cosf(a1);
 	float y = ((float)pos.y + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * sinf(a0) + d * sinf(a1);
@@ -602,26 +616,41 @@ void auto_loop(void) {
 	case ST_SCAN_ARM:
 		if (!arm_is_busy()) {
 			scan_k = 0;
+			scan_off = 0;
+			scan_angle0 = motion_angle();
+			scan_turned = 0;
 			scan_start(now);
 		}
 		break;
 
 	case ST_SCAN_LOOK: {
+		/* 回り終わってすぐは、回っている途中の画像の結果が届くことがあり、腕も揺れている。
+		 * AUTO_SCAN_SETTLE_MS の間に届いた結果は使わない */
 		link_ball_t b;
-		if (link_ball(&b) && b.found && (!scan_seen || b.cm < scan_cm)) {
+		int got = link_ball(&b);
+		if (now - t0 < AUTO_SCAN_SETTLE_MS) {
+			break;
+		}
+		if (got && b.found && (!scan_seen || b.cm < scan_cm)) {
 			scan_seen = 1;   /* この向きで見えたボールのうち、いちばん近いもの */
 			scan_deg = b.deg;
 			scan_cm = b.cm;
 		}
-		if (now - t0 >= AUTO_SCAN_LOOK_MS) {
+		if (now - t0 >= AUTO_SCAN_SETTLE_MS + AUTO_SCAN_LOOK_MS) {
 			if (scan_seen) {
 				add_found_ball(scan_deg, scan_cm);
 			}
-			if (++scan_k >= 4) {
-				arm_home();
-				state = ST_SCAN_END;
+			if (++scan_k >= 360 / AUTO_SCAN_STEP_DEG) {
+				if (scan_off != 0) {
+					/* 斜めを向いているので、区画の向きにそろえてから終わる */
+					scan_turn(90 - scan_off);
+					state = ST_SCAN_ALIGN;
+				} else {
+					arm_home();
+					state = ST_SCAN_END;
+				}
 			} else {
-				motion_turn(90.0f, AUTO_TURN_SPEED, AUTO_TURN_ACCEL);   /* 左へ 90° */
+				scan_turn(AUTO_SCAN_STEP_DEG);   /* 左へ */
 				state = ST_SCAN_TURN;
 			}
 		}
@@ -630,8 +659,21 @@ void auto_loop(void) {
 
 	case ST_SCAN_TURN:
 		if (!motion_is_busy()) {
-			heading = DIR_LEFT(heading);
+			scan_off += AUTO_SCAN_STEP_DEG;
+			if (scan_off >= 90) {
+				scan_off -= 90;
+				heading = DIR_LEFT(heading);
+			}
 			scan_start(now);
+		}
+		break;
+
+	case ST_SCAN_ALIGN:
+		if (!motion_is_busy()) {
+			scan_off = 0;
+			heading = DIR_LEFT(heading);
+			arm_home();
+			state = ST_SCAN_END;
 		}
 		break;
 

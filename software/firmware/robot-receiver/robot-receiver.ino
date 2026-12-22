@@ -258,6 +258,11 @@ const int CAM_W = 160;
 const int CAM_H = 120;
 // RGB565 のバイトの順番。黄色いボールが見つからず、ほかの色で反応するときは 0 にしてみる（要確認）
 const int CAM_SWAP_BYTES = 1;
+// 画像の向き。カメラは台の向き（ケーブルを腕の根元の側へ出す）で、画像が上下さかさま・左右反対になることがある。
+// ボールを機体の左に置いて、STM32 のログの向き（deg）が + にならなければ CAM_HMIRROR を変える。
+// 画像の上下がさかさまなら（床が上に写る）CAM_VFLIP を変える。上下は向きの計算には使わないが、合わせておく（要確認）
+const int CAM_VFLIP = 0;
+const int CAM_HMIRROR = 0;
 
 uint8_t *cam_mask = nullptr;
 int32_t *cam_stack = nullptr;
@@ -294,6 +299,11 @@ bool camera_begin() {
   c.grab_mode = CAMERA_GRAB_LATEST;   // いちばん新しい画像を使う
   if (esp_camera_init(&c) != ESP_OK) {
     return false;
+  }
+  sensor_t *sensor = esp_camera_sensor_get();
+  if (sensor) {
+    sensor->set_vflip(sensor, CAM_VFLIP);
+    sensor->set_hmirror(sensor, CAM_HMIRROR);
   }
   cam_mask = (uint8_t *)ps_malloc(CAM_W * CAM_H);
   cam_stack = (int32_t *)ps_malloc(CAM_W * CAM_H * sizeof(int32_t));

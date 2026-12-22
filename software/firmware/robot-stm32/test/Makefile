@@ -5,13 +5,15 @@
 #   test_auto:   app_auto.c（maze.c と ctl_motion.c も本物を使う）
 #   test_link:   drv_link.c（ESP32 とのやりとり）
 #   test_console: app_console.c（PC のシリアルターミナルからのコマンド）
+#   test_arm:    app_arm.c（アームの決まった動作。config.h の姿勢から作るサーボの角度と順番）
 CFLAGS = -std=gnu11 -Wall -Wextra -O0 -g -Istub -I. -I../Core/Inc
 MOTION_SRCS = test_motion.c fake_hw.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 MAZE_SRCS = test_maze.c sim_maze.c ../Core/Src/maze.c
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c
 
-all: test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan
+all: test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan
+	./test_arm
 	./test_explore
 	./test_console
 	./test_link
@@ -54,9 +56,12 @@ test_link: test_link.c ../Core/Src/drv_link.c ../Core/Inc/drv_link.h stub_link/u
 test_auto_scan: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) -DTEST_EXTRA_BALLS=2 $(AUTO_SRCS) -lm -o $@
 
+test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
+	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@
+
 test_console: test_console.c ../Core/Src/app_console.c ../Core/Inc/app_console.h
 	$(CC) $(CFLAGS) test_console.c ../Core/Src/app_console.c -o $@
 
 clean:
-	rm -f *.exe test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan
+	rm -f *.exe test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan
 .PHONY: all clean

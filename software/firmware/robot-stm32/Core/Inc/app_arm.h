@@ -22,4 +22,7 @@ int arm_carry(void);   /* つかんだまま「構える」姿勢へ持ち上げ
 
 int arm_is_busy(void);
 
+/* 決まった動作の角度のうち、サーボが動ける範囲（±150°）の外にあるものの数。0 でなければ ZERO の合わせ方を見直す */
+int arm_out_of_range(void);
+
 #endif /* INC_APP_ARM_H_ */

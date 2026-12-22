@@ -99,22 +99,36 @@ int link_send_self(const link_peer_t *self) { (void)self; sent_count++; return 1
 #ifndef CAM_DIST_ERR
 #define CAM_DIST_ERR 0.10
 #endif
+/* カメラの結果の遅れ [ms]。画像を撮ってから STM32 に届くまで（その間に機体が回っていると、古い向きの結果になる） */
+#ifndef CAM_LAG_MS
+#define CAM_LAG_MS 150
+#endif
+#define HIST_N 512
+static double hist_x[HIST_N], hist_y[HIST_N], hist_deg[HIST_N];
 static int extra_n;
 static int extra_x[EXTRA_MAX], extra_y[EXTRA_MAX], extra_caught[EXTRA_MAX];
 static void field_pose(void);
 static double fx, fy, fdeg;
 static uint8_t cam_seq;
 int link_ball(link_ball_t *out) {
-	if (!scanning || now_ms < arm_until) return 0;
-	field_pose();
-	double a = fdeg * M_PI / 180.0;
-	double camx = fx + AUTO_CAM_AHEAD_MM * cos(a), camy = fy + AUTO_CAM_AHEAD_MM * sin(a);
+	if (!scanning || now_ms < arm_until + CAM_LAG_MS) return 0;
+	/* CAM_LAG_MS 前の機体の位置で撮った画像の結果 */
+	double px, py, pdeg;
+	if (CAM_LAG_MS == 0) {
+		field_pose();
+		px = fx; py = fy; pdeg = fdeg;
+	} else {
+		int h = (int)((now_ms - CAM_LAG_MS) % HIST_N);   /* hist は auto_loop() のあとに書くので、1ms 以上前のものを読む */
+		px = hist_x[h]; py = hist_y[h]; pdeg = hist_deg[h];
+	}
+	double a = pdeg * M_PI / 180.0;
+	double camx = px + AUTO_CAM_AHEAD_MM * cos(a), camy = py + AUTO_CAM_AHEAD_MM * sin(a);
 	int best = -1; double bd = 1e9, bdeg = 0;
 	for (int i = 0; i < extra_n; i++) {
 		if (extra_caught[i]) continue;
 		double bx = (extra_x[i] + 0.5) * CELL_MM - camx, by = (extra_y[i] + 0.5) * CELL_MM - camy;
 		double d = hypot(bx, by);
-		double deg = atan2(by, bx) * 180.0 / M_PI - fdeg;
+		double deg = atan2(by, bx) * 180.0 / M_PI - pdeg;
 		deg -= 360.0 * floor((deg + 180.0) / 360.0);
 		if (fabs(deg) > 30.0 || d > 4 * CELL_MM) continue;
 		if (d < bd) { bd = d; best = i; bdeg = deg; }
@@ -315,6 +329,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		fake_advance_1ms();
 		auto_loop();
 		field_pose();
+		hist_x[now_ms % HIST_N] = fx; hist_y[now_ms % HIST_N] = fy; hist_deg[now_ms % HIST_N] = fdeg;
 		int x = cur_cell_x(), y = cur_cell_y();
 		int moving = fabs(motion_speed()) > 0 || fabs(motion_turn_speed()) > 0;
 		if (now_ms < GATE_OPEN_MS && moving) moved_before_gate = 1;
