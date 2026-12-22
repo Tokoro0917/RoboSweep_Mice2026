@@ -173,7 +173,22 @@
 /* 投げたあとに見回す（サーボ2 に付けたカメラで、相手が投げ込んだボールなどを探す） */
 #define AUTO_SCAN_ENABLE        1
 #define AUTO_SCAN_LOOK_MS       600   /* 1 方向でカメラの結果を集める時間 */
-#define AUTO_CAM_AHEAD_MM       52.0f /* 見回す姿勢で、カメラが車軸より前にある距離（CAD から。要確認） */
+#define AUTO_SCAN_SETTLE_MS     300   /* 回り終わってから結果を使い始めるまで（回っている途中の画像の結果と、腕の揺れを捨てる） */
+#define AUTO_SCAN_STEP_DEG      45    /* 見回すときに 1 回で回る角度。90 だと斜めの区画が画角（±33°）に入らない。90 の約数にする */
+/*
+ * つかめたかの確かめ: つかんで区画の中央へ下がったら、ボールを持ったまま（ファン ON）見回す姿勢にして前を見る。
+ * 前の区画にボールがまだ見えたら、つかみ損ねたので、腕をホームへ戻して（ファン OFF）つかみ直す。
+ * 持っているボールと吸着ユニットは、カメラの見える範囲に入らない（CAD で確認）
+ */
+#define AUTO_CATCH_CHECK        1
+#define AUTO_CATCH_CHECK_MS     500   /* 結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
+#define AUTO_CATCH_CHECK_CM     20    /* これより近くに見えたら、つかみ損ねた。前の区画のボールはカメラから約 13cm、その先の区画は約 31cm なので、その間（距離の誤差 ±30% でも見分けられる） */
+#define AUTO_CATCH_CHECK_DEG    30    /* 向きがこれより正面に近いとき。前の区画の左右の端はカメラから約 ±34°、斜め隣の区画は約 53°（画角 ±33° の外）なので、横へ転がったボールにも気づける */
+/* 見回しで見つけたボールは、隣の区画でボールの方を向いたら、近づく前に腕を上げて前の区画にボールがあるか見る。
+ * 見えなければ見間違い（区画の取り違えなど）として、あきらめる（あとの見回しでまた見つけたら拾う） */
+#define AUTO_FOUND_CONFIRM      1
+#define AUTO_CATCH_RETRY        2     /* つかみ直す回数。それでもだめならそのボールはあきらめる */
+#define AUTO_CAM_AHEAD_MM       46.0f /* 見回す姿勢で、カメラが車軸より前にある距離（CAD から） */
 #define AUTO_MAX_BALLS          8     /* ねらうボールの数の上限（最初のボール + 見つけたボール） */
 
 /* もう 1 台の自律機（AUTO_ROBOT_COUNT が 2 のとき） */
@@ -193,9 +208,10 @@
 
 /*
  * ボールの区画の隣の区画の中央から、ボールの方へ進んでからつかむ距離（要確認）。
- * CAD では、つかむ姿勢のボールの中心は車軸から約 119mm 前 → 180 - 119 = 61mm。
+ * CAD では、つかむ姿勢（腕 30°・吸着ユニット -19°）のボールの中心は車軸から約 114mm 前 → 180 - 114 = 66mm。
+ * 機体の前の端は車軸から 65mm なので、ボール（後ろの端が車軸から約 79mm）とは約 14mm あく。
  */
-#define AUTO_APPROACH_MM        61.0f
+#define AUTO_APPROACH_MM        66.0f
 
 /* ================================================================== */
 /* 迷路の探索（ROBOT_MODE_REMOTE で EXPLORE_ENABLE が 1 のとき。app_explore.c） */
@@ -232,34 +248,59 @@
 #define SERVO_ID_LOWER          1   /* 根元 */
 #define SERVO_ID_UPPER          2   /* 先端 */
 
-/* つかむ: 先端・根元を下ろす → 待つ → ファン ON */
-#define ARM_CATCH_UPPER         500
-#define ARM_CATCH_LOWER         1500
+/*
+ * 姿勢は CAD の角度で書く（0.1° 単位）。どれも、機体全体の CAD（hardware/cad/Mice_Sweep_full.step）で、
+ * 姿勢と、姿勢から姿勢へ動く途中で、どこにも当たらないことを確かめた値（tools は hardware/arm/tools/check_arm_poses.py）。
+ *   PHI（φ）: 腕の角度。サーボ1 の軸 → サーボ2 の軸 の向きが、前の水平から上へ何度か（900 = 真上、1800 = 後ろの水平）
+ *   PSI（ψ）: 吸着ユニットの角度。腕に対する、吸着ユニットの口の向き。
+ *             0 = 腕に直角（腕を前に水平にしたとき、口が真下を向く）。+ は口が前・上へ回る向き（+900 で口が腕の先を向く）
+ * サーボに送る角度 = ZERO + SIGN × 姿勢の角度。ZERO と SIGN は実機で 1 回だけ合わせる（docs/arm-tuning.md）。
+ */
+#define ARM_LOWER_ZERO          1800  /* φ = 0（腕が前に水平）のときのサーボ1 の角度。要確認 */
+#define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1。要確認 */
+#define ARM_UPPER_ZERO          500   /* ψ = 0（口が腕に直角）のときのサーボ2 の角度。要確認 */
+#define ARM_UPPER_SIGN          1     /* 口が前・上へ回るとサーボ2 の角度が増えるなら 1。要確認 */
+#define ARM_LOWER(phi)          (ARM_LOWER_ZERO + ARM_LOWER_SIGN * (phi))
+#define ARM_UPPER(psi)          (ARM_UPPER_ZERO + ARM_UPPER_SIGN * (psi))
+#define ARM_SERVO_LIMIT         1500  /* サーボが動ける範囲 ±150° */
+
+/* つかむ: ボールの上（構え）へ → 待つ → 吸着ユニットの向きはそのままで、腕を下ろしてボールにかぶせる → 待つ → ファン ON。
+ * 構えを通らずに下ろすと、吸着ユニットの縁がボールを横から押す（CAD） */
+#define ARM_CATCH_PRE_PHI       700
+#define ARM_CATCH_PHI           300   /* 吸着ユニットの口が、機体の前 約 1.4cm の床のボールにかぶさる（後ろ側を 11° 下げた向き）。
+                                        腕 30° は、サーボ 150°（範囲の端）で、前のプログラムのつかむ角度（ARM_CATCH_LOWER 1500）と同じ。
+                                        吸着ユニットの金具の設計（腕 24.5°）より下げると、サーボの範囲の外になる */
+#define ARM_CATCH_PSI           (-190)  /* -22.5° より下へ回すと、吸着ユニットがカメラの台に当たる（CAD。余裕 3.5°） */
+#define ARM_CATCH_PRE_TIME      50
+#define ARM_CATCH_PRE_WAIT_MS   500
 #define ARM_CATCH_TIME          50
 #define ARM_CATCH_WAIT_MS       1000
 
-/* ホーム: 根元を少し上げる → 待つ → 先端 0 度・根元 45 度（後ろへ寝かせない）、ファン OFF */
-#define ARM_HOME_LOWER_FIRST    450
-#define ARM_HOME_FIRST_WAIT_MS  500
-#define ARM_HOME_UPPER          0
-#define ARM_HOME_LOWER          450   /* 腕を後ろへ寝かせると、上基板のバッテリーケースに当たる（CAD での推定）。45° 以上にする */
-#define ARM_HOME_TIME           150
-#define ARM_HOME_WAIT_MS        1500
+/* ホーム（走るとき）: 腕をほぼ真上に立て、吸着ユニットの口を上へ。床から 55mm より下に、機体の外へ出る物がない
+ * （その場で回っても壁に当たらない）。先に腕だけをホームの角度へ動かし、待ってから吸着ユニットを回す。ファン OFF */
+#define ARM_HOME_PHI            900
+#define ARM_HOME_PSI            900
+#define ARM_HOME_TIME           100
+#define ARM_HOME_FIRST_WAIT_MS  800
+#define ARM_HOME_WAIT_MS        800
 
-/* 見回す: 腕を約 85° に上げ、吸着ユニットを後ろへ倒す（CAD からの推定。要確認） */
-#define ARM_SCAN_UPPER          1000
-#define ARM_SCAN_LOWER          900
+/* 見回す: 腕を 85° に上げ、吸着ユニットを後ろへ倒す。サーボ1 の下に付けたカメラ（下向き 10° の台）は、
+ * 水平から 15° 下を向く（1 区画先のボールが画像に収まる）。吸着ユニットはカメラの見える範囲に入らない */
+#define ARM_SCAN_PHI            850
+#define ARM_SCAN_PSI            1000
 #define ARM_SCAN_TIME           75
 #define ARM_SCAN_WAIT_MS        1000
 
-/* 投げる: 構える → 待つ → 先端を振る → 少し待つ → 根元を振る */
-#define ARM_THROW_READY_UPPER   1000
-#define ARM_THROW_READY_LOWER   450
+/* 投げる: 構える → 待つ → 先端を振る → 少し待つ → 根元を振る
+ * 構える: 腕を後ろへ 45° 倒し、口をほぼ真上に向けてボールを載せる（140° より後ろへ倒すと、腕がバッテリーケースに当たる）
+ * 根元を 135° → 60° と 75° 振るのは、実機で 1 マス手前から壁を越えた前の投げ方（根元 45° → 120°）と同じ（docs/design/ball-throw.md） */
+#define ARM_THROW_READY_PHI     1350
+#define ARM_THROW_READY_PSI     500
 #define ARM_THROW_READY_TIME    75
 #define ARM_THROW_READY_WAIT_MS 1000
-#define ARM_THROW_UPPER         800
+#define ARM_THROW_PSI           300   /* 投げる強さ・向きは実機で合わせる */
 #define ARM_THROW_UPPER_WAIT_MS 50
-#define ARM_THROW_LOWER         1200
+#define ARM_THROW_PHI           600
 #define ARM_THROW_TIME          10
 #define ARM_THROW_END_WAIT_MS   300
 
