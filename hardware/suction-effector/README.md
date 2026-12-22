@@ -48,6 +48,7 @@
 | `tools/add_press_fit.py` | 上の部品にはめ込みのスカートを付け、試験リングを作るスクリプト | — |
 | `tools/make_bracket.py` | 取り付け金具を作るスクリプト（寸法は機体全体の STEP「全体 v11」から） | — |
 | `tools/make_shallow_cup.py` | 下の部品の試作（浅いカップ 案 1 / 案 2）を作るスクリプト | — |
+| `motor_nfp-d8620.step` / `.stl` | 吸引モーター NFP-D8620-3665 の外形（本体 Φ8.6 × 20、軸受けの出っ張り Φ2.4 × 0.3、軸 Φ1.2 × 5.1）。メーカーの外形図から作った。リード線は入れていない。軸を下にした向き（本体の軸側の端面が z = 0）。`tools/make_motor.py` で作る | 8.6 × 8.6 × 25.1mm |
 | `tools/export_step.py` | 吸着ユニットとインペラの STEP を作るスクリプト（STL と比べて、ずれも表示する） | — |
 | `tools/render_images.py` | `images/` の画像（section / parts / impeller）を作るスクリプト | — |
 
