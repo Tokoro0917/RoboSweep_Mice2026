@@ -47,5 +47,8 @@ int auto_ball_index(void);
 
 /* 見回してカメラで見つけ、ねらうボールに足した数 */
 int auto_found_count(void);
+int auto_catch_retry_count(void);   /* つかみ損ねて、つかみ直した回数 */
+int auto_catch_given_up(void);      /* つかめずにあきらめたボールの数 */
+int auto_found_rejected(void);      /* 見回しで見つけたが、近くで見るとなかったボールの数 */
 
 #endif /* INC_APP_AUTO_H_ */

@@ -18,8 +18,12 @@ int arm_catch(void);   /* 下ろしてつかむ → ファン ON */
 int arm_home(void);    /* ホームポジション → ファン OFF */
 int arm_throw(void);   /* 投げる */
 int arm_scan(void);    /* ファンを止め、腕を上げて見回す姿勢にする（カメラが前を向く） */
+int arm_look(void);    /* ボールを持ったまま（ファンはそのまま）見回す姿勢にする（つかめたかをカメラで確かめる） */
 int arm_carry(void);   /* つかんだまま「構える」姿勢へ持ち上げる（ファンは ON のまま） */
 
 int arm_is_busy(void);
+
+/* 決まった動作の角度のうち、サーボが動ける範囲（±150°）の外にあるものの数。0 でなければ ZERO の合わせ方を見直す */
+int arm_out_of_range(void);
 
 #endif /* INC_APP_ARM_H_ */
