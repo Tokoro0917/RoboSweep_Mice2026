@@ -276,8 +276,9 @@
 #define ARM_SCAN_WAIT_MS        1000
 
 /* 投げる: 構える → 待つ → 先端を振る → 少し待つ → 根元を振る
- * 構える: 腕を後ろへ 50° 倒し、口を真上に向けてボールを載せる（これより後ろへ倒すと、腕がバッテリーケースに当たる） */
-#define ARM_THROW_READY_PHI     1300
+ * 構える: 腕を後ろへ 45° 倒し、口をほぼ真上に向けてボールを載せる（140° より後ろへ倒すと、腕がバッテリーケースに当たる）
+ * 根元を 135° → 60° と 75° 振るのは、実機で 1 マス手前から壁を越えた前の投げ方（根元 45° → 120°）と同じ（docs/design/ball-throw.md） */
+#define ARM_THROW_READY_PHI     1350
 #define ARM_THROW_READY_PSI     500
 #define ARM_THROW_READY_TIME    75
 #define ARM_THROW_READY_WAIT_MS 1000
