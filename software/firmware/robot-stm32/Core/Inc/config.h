@@ -182,7 +182,7 @@
  */
 #define AUTO_CATCH_CHECK        1
 #define AUTO_CATCH_CHECK_MS     500   /* 結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
-#define AUTO_CATCH_CHECK_CM     25    /* これより近くに見えたら、つかみ損ねた（前の区画のボールはカメラから約 13cm、その先の区画は約 31cm） */
+#define AUTO_CATCH_CHECK_CM     20    /* これより近くに見えたら、つかみ損ねた。前の区画のボールはカメラから約 13cm、その先の区画は約 31cm なので、その間（距離の誤差 ±30% でも見分けられる） */
 #define AUTO_CATCH_CHECK_DEG    20    /* 向きがこれより正面に近いとき */
 #define AUTO_CATCH_RETRY        2     /* つかみ直す回数。それでもだめならそのボールはあきらめる */
 #define AUTO_CAM_AHEAD_MM       46.0f /* 見回す姿勢で、カメラが車軸より前にある距離（CAD から） */

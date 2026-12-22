@@ -60,18 +60,20 @@ static int caught[AUTO_BALL_COUNT];
 #define TEST_CATCH_FAIL_PCT 0
 #endif
 static int holding;      /* ボールを持っている */
+static int held_init = -1, held_extra = -1;   /* 持っているボール（最初からあるボールの番号 / 投げ込まれたボールの番号） */
+static void drop_ball(void);
 static int empty_throw;  /* ボールを持たずに投げた回数 */
 static int missed_total, given_up_total, retried_total;
 static int scanning;   /* 腕を上げて見回す姿勢（カメラが前を向く） */
 int arm_catch(void) { if (!arm_start(ARM_CATCH, 1500)) return 0; scanning = 0; catches++; if (!catch_ok()) bad_catch++; return 1; }
 int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; scanning = 0; return 1; }
 int arm_look(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; return 1; }
-int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; holding = 0; return 1; }
+int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; drop_ball(); return 1; }
 static void report_throw(void);
-int arm_throw(void) { if (!arm_start(ARM_THROW, 1500)) return 0; scanning = 0; if (!holding) empty_throw++; holding = 0; if (!throw_ok()) { bad_throw++; report_throw(); } return 1; }
+int arm_throw(void) { if (!arm_start(ARM_THROW, 1500)) return 0; scanning = 0; if (!holding) empty_throw++; holding = 0; held_init = held_extra = -1; if (!throw_ok()) { bad_throw++; report_throw(); } return 1; }
 static int homed;
 static uint32_t arm_until_home;
-int arm_home(void) { if (!arm_start(ARM_HOME, 1500)) return 0; scanning = 0; holding = 0; if (!homed) arm_until_home = arm_until; homed = 1; return 1; }
+int arm_home(void) { if (!arm_start(ARM_HOME, 1500)) return 0; scanning = 0; drop_ball(); if (!homed) arm_until_home = arm_until; homed = 1; return 1; }
 
 /*
  * ---- にせのもう 1 台 ----
@@ -192,7 +194,7 @@ static int catch_ok(void) {
 			if (caught[i]) return 0;   /* 同じボールを 2 回つかもうとした */
 			if (rand() % 100 < TEST_CATCH_FAIL_PCT) { missed_total++; return 1; }   /* 吸い付かなかった */
 			caught[i] = 1;
-			holding = 1;
+			holding = 1; held_init = i; held_extra = -1;
 			return 1;
 		}
 	}
@@ -201,11 +203,24 @@ static int catch_ok(void) {
 		if (fabs(bx - cx) < 20 && fabs(by - cy) < 20 && !extra_caught[i]) {
 			if (rand() % 100 < TEST_CATCH_FAIL_PCT) { missed_total++; return 1; }
 			extra_caught[i] = 1;
-			holding = 1;
+			holding = 1; held_extra = i; held_init = -1;
 			return 1;
 		}
 	}
 	return 0;
+}
+
+/*
+ * 持っているボールを、投げずにファンを止めた（つかみ損ねたと思い違えた）: ボールは元の区画の床に戻るとする
+ */
+static int dropped_total;
+static void drop_ball(void) {
+	if (holding) {
+		if (held_init >= 0) caught[held_init] = 0;
+		if (held_extra >= 0) extra_caught[held_extra] = 0;
+		dropped_total++;
+	}
+	holding = 0; held_init = held_extra = -1;
 }
 
 /* 投げるとき: 区画の中央にいて、前の区画とは壁がなく、その先が相手陣地との壁 */
@@ -268,6 +283,7 @@ static void reset_sim(void) {
 	arm_until_home = 0;
 	for (int i = 0; i < AUTO_BALL_COUNT; i++) caught[i] = 0;
 	holding = 0;
+	held_init = held_extra = -1;
 	empty_throw = 0;
 	motion_init();
 	motion_reset_pose();
@@ -434,7 +450,7 @@ int main(void) {
 	if (done) printf("（ゲートが開いてから平均 %.0f 秒）", (double)total / done / 1000.0);
 	if (blocked_ok) printf("、もう 1 台が唯一の道をふさいでいて待ち続けた %d", blocked_ok);
 	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個", extra_total, extra_got);
-	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, given_up_total);
+	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回（うち、つかめていたのに落とした %d 回）、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, dropped_total, given_up_total);
 	printf("\n");
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);
 	return failures ? 1 : 0;
