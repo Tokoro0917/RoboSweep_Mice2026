@@ -49,7 +49,7 @@ void lcd_print(const char* str) {
 // ==========================================
 
 // ★ここに機体側のMACアドレスを入力してください (例: 0x34, 0x85, 0x18, ...)
-uint8_t receiverAddress[] = {0x90, 0x70, 0x69, 0x12, 0xBF, 0x90};
+uint8_t receiverAddress[] = {0x1C, 0xDB, 0xD4, 0xF0, 0xD2, 0xEC};
 
 typedef struct struct_message {
   bool btnA;
