@@ -10,8 +10,8 @@ static uint32_t last_update = 0;
 static float last_output = 0.0f;
 
 void wall_control_reset(void) {
-	prev_left = ir_get(IR_LEFT);
-	prev_right = ir_get(IR_RIGHT);
+	prev_left = ir_get_median(IR_LEFT);
+	prev_right = ir_get_median(IR_RIGHT);
 	prev_error = 0.0f;
 	last_output = 0.0f;
 	last_update = ir_update_count();
@@ -41,16 +41,17 @@ float wall_control_update(float speed) {
 	}
 	last_update = n;
 
-	int32_t l = ir_get(IR_LEFT);
-	int32_t r = ir_get(IR_RIGHT);
+	/* 1 回ごとの値は揺れるので、中央値を使う */
+	int32_t l = ir_get_median(IR_LEFT);
+	int32_t r = ir_get_median(IR_RIGHT);
 	/* 壁がない・値が急に跳ねた側は使わない */
 	int use_l = (l >= IR_WALL_SIDE) && (l - prev_left <= IR_JUMP_LIMIT);
 	int use_r = (r >= IR_WALL_SIDE) && (r - prev_right <= IR_JUMP_LIMIT);
 	prev_left = l;
 	prev_right = r;
 
-	int front_near = ir_get(IR_FRONT_LEFT) > IR_FRONT_TOO_NEAR
-			|| ir_get(IR_FRONT_RIGHT) > IR_FRONT_TOO_NEAR;
+	int front_near = ir_get_median(IR_FRONT_LEFT) > IR_FRONT_TOO_NEAR
+			|| ir_get_median(IR_FRONT_RIGHT) > IR_FRONT_TOO_NEAR;
 
 	/* error > 0: 右の壁に近い（左へ寄せたい） */
 	float error;

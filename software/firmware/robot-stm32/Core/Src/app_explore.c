@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include "config.h"
 #include "drv_ir.h"
+#include "drv_link.h"
 #include "drv_stepper.h"
 #include "ctl_motion.h"
 #include "ctl_wall.h"
@@ -19,6 +20,7 @@
 #include "app_arm.h"
 
 typedef enum {
+	RUN_LOOK,            /* スタートの区画で、1 方向ずつ回って前のセンサで壁を見る */
 	RUN_SETTLE,          /* 止まって揺れが収まるのを待つ → 壁を見て次を決める */
 	RUN_TURN,            /* その場で回っている */
 	RUN_PAUSE,           /* 回り終わって、進み出す前に少し待つ */
@@ -30,6 +32,16 @@ static run_step_t step;
 static int forward_after_turn;
 static uint32_t mark;   /* 今の状態に入った時刻 [ms] */
 
+/* 今いる区画の横の壁。区画の中央では柱が見えて間違えるので、入ってくる途中で読んでおく */
+static int side_left, side_right;
+static float straight_from;   /* 進み始めたときの motion_distance() */
+static int side_read;         /* 1 = 今の 1 区画で、もう読んだ */
+
+static int look_count;        /* スタートの区画で見た方向の数 */
+
+/* リモコンの Back で始める。0 = いったん離すのを待つ、1 = 押すのを待つ、2 = 押した（離すと始まる） */
+static int back_step;
+
 #if LOG_ENABLE
 static const char *const cmd_names[] = {
 	"forward", "left", "right", "back", "look_back", "done", "failed",
@@ -38,6 +50,7 @@ static const char *const cmd_names[] = {
 
 void app_explore_init(void) {
 	state = EXPLORE_IDLE;
+	back_step = 0;
 }
 
 app_explore_state_t app_explore_state(void) {
@@ -85,10 +98,13 @@ void app_explore_abort(void) {
 		print_map();
 	}
 	state = EXPLORE_IDLE;
+	back_step = 0;   /* 止めた Back を離したときに、また始まらないようにする */
 }
 
 static void go_straight(void) {
 	motion_straight(CELL_MM, EXPLORE_SPEED, 0.0f, EXPLORE_ACCEL, EXPLORE_WALL_CONTROL);
+	straight_from = motion_distance();
+	side_read = 0;
 	step = RUN_STRAIGHT;
 }
 
@@ -112,8 +128,8 @@ static void finish(search_cmd_t cmd) {
 /* 区画の中央で止まっているとき: 壁を見て、次の動きを始める */
 static void decide(void) {
 	int front = wall_front();
-	int left = wall_left();
-	int right = wall_right();
+	int left = side_left;
+	int right = side_right;
 	search_cmd_t cmd = search_step(left, front, right);
 #if LOG_ENABLE
 	/* x, y, 向きは、この動きを終えたあとの値 */
@@ -125,13 +141,48 @@ static void decide(void) {
 	case SEARCH_LEFT:      turn(90.0f, 1); break;
 	case SEARCH_RIGHT:     turn(-90.0f, 1); break;
 	case SEARCH_BACK:      turn(180.0f, 1); break;
-	case SEARCH_LOOK_BACK: turn(180.0f, 0); break;
+	case SEARCH_LOOK_BACK:
+		side_left = right;   /* 後ろを向くと左右が入れ替わる */
+		side_right = left;
+		turn(180.0f, 0);
+		break;
 	default:               finish(cmd); break;
 	}
 }
 
+/* スタートの区画: 左へ 90 度ずつ回りながら 4 方向を見て、元の向きに戻る */
+static void look_around(uint32_t now) {
+	if (motion_is_busy()) {
+		mark = now;
+		return;
+	}
+	if (now - mark < EXPLORE_SETTLE_MS) {
+		return;
+	}
+	if (look_count == 4) {
+		decide();
+		return;
+	}
+	int wall = wall_front();
+	switch (look_count) {
+	case 0: break;   /* 前は、1 回転して戻ったあとに見る */
+	case 1: side_left = wall; break;
+	case 2: maze_set_wall(search_cell(), DIR_BACK(search_heading()), wall); break;
+	default: side_right = wall; break;
+	}
+#if LOG_ENABLE
+	printf("maze look %d %d\r\n", look_count, wall);
+#endif
+	look_count++;
+	motion_turn(90.0f, EXPLORE_TURN_SPEED, EXPLORE_TURN_ACCEL);
+	mark = now;
+}
+
 static void run(uint32_t now) {
 	switch (step) {
+	case RUN_LOOK:
+		look_around(now);
+		break;
 	case RUN_SETTLE:
 		if (now - mark >= EXPLORE_SETTLE_MS) {
 			decide();
@@ -149,6 +200,11 @@ static void run(uint32_t now) {
 		}
 		break;
 	case RUN_STRAIGHT:
+		if (!side_read && motion_distance() - straight_from >= EXPLORE_SIDE_READ_MM) {
+			side_left = wall_left();
+			side_right = wall_right();
+			side_read = 1;
+		}
 		if (!motion_is_busy()) {
 			step = RUN_SETTLE;
 			mark = now;
@@ -166,7 +222,25 @@ void app_explore_update(uint32_t now, uint8_t buttons) {
 
 	switch (state) {
 	case EXPLORE_IDLE:
-		if (buttons == 0 && motion_is_stopped() && !arm_is_busy() && hand_detected()) {
+		if (buttons == LINK_BTN_BACK) {
+			back_step = back_step >= 1 ? 2 : 0;
+			break;
+		}
+		if (buttons != 0) {
+			back_step = 0;
+			break;
+		}
+		if (!motion_is_stopped() || arm_is_busy()) {
+			break;
+		}
+		if (back_step == 2) {
+			back_step = 0;
+			state = EXPLORE_COUNTDOWN;
+			mark = now;
+			break;
+		}
+		back_step = 1;
+		if (hand_detected()) {
 			state = EXPLORE_ARMED;
 			mark = now;
 		}
@@ -196,7 +270,8 @@ void app_explore_update(uint32_t now, uint8_t buttons) {
 			printf("maze,moves,x,y,dir,left,front,right,cmd\r\n");
 #endif
 			state = EXPLORE_RUNNING;
-			step = RUN_SETTLE;
+			step = RUN_LOOK;
+			look_count = 0;
 			mark = now;
 		}
 		break;

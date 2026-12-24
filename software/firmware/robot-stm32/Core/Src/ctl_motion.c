@@ -126,6 +126,12 @@ static float ramp(float cur, float target, float accel, float start_speed) {
 	return cur;
 }
 
+/* 区画の中央から moved [mm] 進んだとき、横のセンサが柱の近くを見ているか */
+static int side_sees_post(float moved) {
+	float from_post = fmodf(moved + IR_SIDE_AHEAD_MM + CELL_MM / 2.0f, CELL_MM);   /* 柱を過ぎてからの距離 */
+	return from_post < IR_POST_SKIP_MM || from_post > CELL_MM - IR_POST_SKIP_MM;
+}
+
 static void output(float v, float w_deg, int use_wall) {
 	float half = w_deg / DEG_PER_RAD * TREAD_MM / 2.0f;
 	float right = v + half;
@@ -185,7 +191,11 @@ void motion_tick(void) {
 		break;
 	}
 
-	output(speed, turn_speed, wall_on && speed > 0.0f && turn_speed == 0.0f);
+	int use_wall = wall_on && speed > 0.0f && turn_speed == 0.0f;
+	if (mode == MODE_STRAIGHT && side_sees_post(total_distance - profile.start)) {
+		use_wall = 0;
+	}
+	output(speed, turn_speed, use_wall);
 }
 
 /* ------------------------------------------------------------------ */

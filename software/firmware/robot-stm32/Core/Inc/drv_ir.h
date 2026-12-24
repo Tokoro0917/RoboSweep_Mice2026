@@ -28,7 +28,7 @@ void ir_on_adc_complete(void);
 int32_t ir_get(int index);
 
 /* 直近 IR_MEDIAN_COUNT 回の値の中央値。止まって壁があるかを決めるときに使う（1 回だけ値が跳ねても間違えない）。
- * main ループから呼ぶ。止まってから IR_MEDIAN_COUNT x 2ms より長く待つと、止まってからの値だけになる */
+ * 止まってから IR_MEDIAN_COUNT x 2ms より長く待つと、止まってからの値だけになる */
 int32_t ir_get_median(int index);
 
 /* 値を更新した回数（新しい値が来たかを知るのに使う） */

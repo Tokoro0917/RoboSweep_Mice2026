@@ -207,7 +207,7 @@ void app_loop(void) {
 		prev_buttons = buttons;   /* 探索を止めたボタンで、アームなどが動かないようにする */
 	}
 	if (!app_explore_is_active()) {
-		remote_control(buttons);
+		remote_control(buttons & (uint8_t)~LINK_BTN_BACK);   /* Back は探索のスタートに使う */
 	}
 #else
 	remote_control(link_buttons());

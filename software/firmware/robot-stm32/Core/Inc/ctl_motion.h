@@ -29,7 +29,8 @@ void motion_tick(void);
 /*
  * まっすぐ distance [mm] 進む（負なら後ろへ）。台形加速。
  *   end_speed が 0 なら止まる。0 でなければ、その速さで進み続ける（次の区画へつなぐとき）
- *   wall_control が 1 なら横の壁で補正する（前進のときだけ）
+ *   wall_control が 1 なら横の壁で補正する（前進のときだけ）。区画の中央から進み始めること
+ *   （横のセンサが柱を見ている間は補正しないように、進んだ距離から柱の位置を計算している）
  */
 void motion_straight(float distance, float max_speed, float end_speed, float accel,
 		int wall_control);
