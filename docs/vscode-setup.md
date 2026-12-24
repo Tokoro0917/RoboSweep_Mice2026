@@ -81,7 +81,20 @@ STM32CubeIDE は使いません。
 
 ## 5. Mac / Linux
 
-まだ試していません。VS Code のタスクは中で `make` を実行しているだけなので、`arm-none-eabi-gcc`・`make`・`STM32_Programmer_CLI` が PATH にあれば動くはずです。
+### Mac
+
+PATH の設定は要りません。`make` が ST のコンパイラーと書き込みツールを自動で探します（`helpers.mk`）。
+
+1. ターミナルで `xcode-select --install` を実行する（`make` と、PC でテストするためのコンパイラーが入る。もう入っていれば何も起きない）
+2. [VS Code](https://code.visualstudio.com/) に拡張機能「STM32Cube for Visual Studio Code」を入れる（ST のコンパイラー・書き込みツール・デバッグ用のサーバーが `~/Library/Application Support/stm32cube/bundles` に入る）。STM32CubeIDE が入っていれば、ビルドと書き込みはその中のツールでもできる
+3. リポジトリのいちばん上のフォルダ（`RoboSweep_Mice2026`）を開き、`Cmd+Shift+B` で機体を選ぶとビルドして書き込む。ほかは Windows と同じ
+
+- 「使っているツールの場所」は `make -n flash` で見られます
+- ビルドと PC でのテストは Mac（Apple のコンパイラーと、ST の gcc 14.3.1）で確かめました。ST-LINK での書き込みと `F5` のデバッグは、Mac ではまだ確かめていません
+
+### Linux
+
+まだ試していません。`arm-none-eabi-gcc`・`make`・`STM32_Programmer_CLI` が PATH にあれば動くはずです。
 
 - Ubuntu: `sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi make gcc`
 - 書き込みツールは [STM32CubeProgrammer](https://www.st.com/ja/development-tools/stm32cubeprog.html) を入れて、`bin` フォルダを PATH に追加します

@@ -51,3 +51,6 @@ fp-info-cache
 *.lck
 _autosave-*
 \#auto_saved_files#
+
+# Mac で PC テストをビルドするとできるデバッグ情報
+*.dSYM/

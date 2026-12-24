@@ -203,6 +203,9 @@ int maze_find_throw_spots(throw_spot_t *out, int max) {
 				if (!maze_open(from, (dir_t)d) || !maze_visited(from)) {
 					continue;
 				}
+				if (avoid[from.x][from.y]) {
+					continue;   /* 投げる場所に、ボールがある（ボールを押してしまう） */
+				}
 				if (count < max) {
 					out[count].from = from;
 					out[count].dir = (dir_t)d;
@@ -240,8 +243,8 @@ int maze_throw_search_goals(cell_t here, cell_t *out, int max) {
 				} else {
 					continue;
 				}
-				if (maze_dist(goal) == MAZE_DIST_INF) {
-					continue;
+				if (maze_dist(goal) == MAZE_DIST_INF || avoid[goal.x][goal.y]) {
+					continue;   /* 行けない、またはボールがある区画 */
 				}
 				if (count < max) {
 					out[count] = goal;
