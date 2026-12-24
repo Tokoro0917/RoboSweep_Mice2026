@@ -188,7 +188,7 @@
  * 見えなければ見間違い（区画の取り違えなど）として、あきらめる（あとの見回しでまた見つけたら拾う） */
 #define AUTO_FOUND_CONFIRM      1
 #define AUTO_CATCH_RETRY        2     /* つかみ直す回数。それでもだめならそのボールはあきらめる */
-#define AUTO_CAM_AHEAD_MM       46.0f /* 見回す姿勢で、カメラが車軸より前にある距離（CAD から） */
+#define AUTO_CAM_AHEAD_MM       50.0f /* 見回す姿勢で、カメラのレンズが車軸より前にある距離（CAD から） */
 #define AUTO_MAX_BALLS          8     /* ねらうボールの数の上限（最初のボール + 見つけたボール） */
 
 /* もう 1 台の自律機（AUTO_ROBOT_COUNT が 2 のとき） */

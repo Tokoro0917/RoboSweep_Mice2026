@@ -141,7 +141,7 @@ make -C software/firmware/robot-receiver/test
 - **実機で合わせること**
   1. ボールが見えるのに `ball=0` のままなら、`CAM_SWAP_BYTES` を 0 にしてみる（画像のバイトの順番）。
   2. **向きの符号**: 見回す姿勢（`scan`）で、ボールを機体の**左**前に置き、STM32 のログの向き（deg）が **+** になるか見る。− になるときは `robot-receiver.ino` の `CAM_HMIRROR` を変える（カメラの付け方で画像が左右反対になる）。床が画像の上に写るときは `CAM_VFLIP` も変える。
-  3. **前後の位置**: 見回す姿勢で、車軸からカメラのレンズまでの前後の長さを測り、`config.h` の `AUTO_CAM_AHEAD_MM` にする（CAD では約 46mm）。
+  3. **前後の位置**: 見回す姿勢で、車軸からカメラのレンズまでの前後の長さを測り、`config.h` の `AUTO_CAM_AHEAD_MM` にする（CAD では約 50mm）。
   4. ボールを 1 区画先（約 18cm）と 2 区画先（約 36cm）に置き、USB シリアルの `cm=` が合うように `ball_detect.h` の `BALL_CAM_HFOV_DEG`（横の画角）を変える。
   5. 照明を変えても、壁（白・赤）や床（黒）に反応しないか見る。反応するときは `BALL_HUE_*`・`BALL_SAT_MIN`・`BALL_VAL_MIN` を変える。
 - USB シリアルに 1 秒ごとに、1 秒の枚数（`fps=`）と 1 枚にかかった時間（`frame_ms=`）が出ます。
