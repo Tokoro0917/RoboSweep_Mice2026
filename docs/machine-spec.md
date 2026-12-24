@@ -44,8 +44,8 @@
 
 | 寸法 | 値 | 使っている所 |
 | --- | --- | --- |
-| タイヤの直径 | 52 mm（1 台で実測。CAD も 52 mm） | `config.h` `TIRE_DIAMETER_MM` |
-| 左右のタイヤの間隔 | 85.2 mm（1 台で、旋回の角度から計算。その場で右に回るときだけ 87 mm = `TREAD_RIGHT_TURN_MM`） | `config.h` `TREAD_MM` |
+| タイヤの直径 | 51.8 mm（1 台で、進んだ距離から計算。CAD は 52 mm） | `config.h` `TIRE_DIAMETER_MM` |
+| 左右のタイヤの間隔 | 85.0 mm（1 台で、旋回の角度から計算。その場で右に回るときだけ 86.3 mm = `TREAD_RIGHT_TURN_MM`） | `config.h` `TREAD_MM` |
 
 ## 3. 電気
 

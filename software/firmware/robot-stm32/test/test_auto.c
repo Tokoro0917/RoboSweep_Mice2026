@@ -253,6 +253,8 @@ static void report_throw(void) {
  */
 #define IR_PER_MM 20.0
 #define SENSOR_AHEAD_MM 50.0
+#define FRONT_AT_CENTER 3400.0
+#define FRONT_GAP_MM 40.0   /* 区画の中央にいるときの、前のセンサから壁まで（およその値） */
 static void set_ir(void) {
 	field_pose();
 	int x = cur_cell_x(), y = cur_cell_y(), d = cur_dir();
@@ -271,7 +273,12 @@ static void set_ir(void) {
 	fake_ir[IR_RIGHT] = (twall(x, y, r) || is_peer_r) ? (int32_t)(vr < 0 ? 0 : vr) : 0;
 	int front = twall(x, y, d) || is_peer_f;
 	if (now_ms < GATE_OPEN_MS && x == AUTO_START_X && y == AUTO_START_Y && d == AUTO_START_DIR) front = 1;   /* ゲート */
-	fake_ir[IR_FRONT_LEFT] = fake_ir[IR_FRONT_RIGHT] = front ? IR_WALL_FRONT + 200 : 0;
+	/* 前の値は、壁に近づくほど大きい（距離の 2 乗に反比例）。区画の中央で FRONT_AT_CENTER（実測は約 3400） */
+	double to_center = -((fx - cx) * DX[d] + (fy - cy) * DY[d]);   /* 中央まであと何 mm か */
+	double gap = FRONT_GAP_MM + to_center;
+	if (gap < 20) gap = 20;
+	double vf = FRONT_AT_CENTER * (FRONT_GAP_MM / gap) * (FRONT_GAP_MM / gap);
+	fake_ir[IR_FRONT_LEFT] = fake_ir[IR_FRONT_RIGHT] = front ? (int32_t)(vf > 3700 ? 3700 : vf) : 0;
 }
 
 static void reset_sim(void) {
