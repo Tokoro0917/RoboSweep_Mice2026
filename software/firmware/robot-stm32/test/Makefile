@@ -3,6 +3,7 @@
 #   test_maze:   maze.c
 #   test_explore: app_explore.c / ctl_search.c（迷路の探索。maze.c も本物を使う）
 #   test_auto:   app_auto.c（maze.c と ctl_motion.c も本物を使う）
+#   test_ir:     drv_ir.c（壁センサの値と、その中央値）
 #   test_link:   drv_link.c（ESP32 とのやりとり）
 #   test_console: app_console.c（PC のシリアルターミナルからのコマンド）
 #   test_arm:    app_arm.c（アームの決まった動作。config.h の姿勢から作るサーボの角度と順番）
@@ -12,7 +13,8 @@ MAZE_SRCS = test_maze.c sim_maze.c ../Core/Src/maze.c
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c
 
-all: test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch
+all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch
+	./test_ir
 	./test_arm
 	./test_explore
 	./test_console
@@ -50,6 +52,9 @@ test_auto_2nd: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/In
 test_auto_peer: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) -DAUTO_ROBOT_COUNT=2 -DAUTO_ROBOT_ID=0 -DTEST_PEER $(AUTO_SRCS) -lm -o $@
 
+test_ir: test_ir.c ../Core/Src/drv_ir.c ../Core/Inc/drv_ir.h ../Core/Inc/config.h stub_ir/adc.h stub_ir/main.h
+	$(CC) -std=gnu11 -Wall -Wextra -O0 -g -Istub_ir -I../Core/Inc test_ir.c ../Core/Src/drv_ir.c -o $@
+
 test_link: test_link.c ../Core/Src/drv_link.c ../Core/Inc/drv_link.h stub_link/usart.h
 	$(CC) -std=gnu11 -Wall -Wextra -O0 -g -Istub_link -I../Core/Inc test_link.c ../Core/Src/drv_link.c -o $@
 
@@ -68,5 +73,5 @@ test_console: test_console.c ../Core/Src/app_console.c ../Core/Inc/app_console.h
 	$(CC) $(CFLAGS) test_console.c ../Core/Src/app_console.c -o $@
 
 clean:
-	rm -f *.exe test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch
+	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch
 .PHONY: all clean

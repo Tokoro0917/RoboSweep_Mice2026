@@ -13,7 +13,7 @@ void wall_control_reset(void);
 /* 1ms ごとに呼ぶ。speed は今の前向きの速さ [mm/s] */
 float wall_control_update(float speed);
 
-/* 区画の判定用 */
+/* 区画の判定用（直近の値の中央値で決める） */
 int wall_left(void);
 int wall_right(void);
 int wall_front(void);

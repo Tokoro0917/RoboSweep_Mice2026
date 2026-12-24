@@ -84,6 +84,10 @@
 /* LED を切り替えてから ADC で測るまでの待ち時間 [us] */
 #define IR_SETTLE_US            20
 
+/* 壁があるかを、直近の何回の中央値で決めるか（奇数。1 回 2ms なので 11 で 22ms。
+ * 自律走行で止まってから壁を見るまでの待ち時間 30ms より短くする） */
+#define IR_MEDIAN_COUNT         11
+
 /* センサの値は機体ごとに違うので、しきい値（IR_WALL_*、IR_CENTER_*、IR_FRONT_TOO_NEAR、IR_HAND）は
  * 機体ごとのファイルに書く。書き込むプログラム（ROBOT_MODE）で自動で切り替わる */
 #if ROBOT_MODE == ROBOT_MODE_AUTO

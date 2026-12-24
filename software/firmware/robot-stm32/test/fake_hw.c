@@ -28,6 +28,7 @@ void stepper_set_speed(stepper_id_t id, float v) {
 int32_t stepper_get_steps(stepper_id_t id) { return (int32_t)lround(fake_wheel_mm[id] / stepper_step_mm()); }
 
 int32_t ir_get(int i) { return fake_ir[i]; }
+int32_t ir_get_median(int i) { return fake_ir[i]; }
 uint32_t ir_update_count(void) { return fake_ir_updates; }
 
 void fake_advance_1ms(void) {

@@ -49,7 +49,7 @@ int app_explore_is_active(void) {
 }
 
 static int hand_detected(void) {
-	return ir_get(IR_FRONT_LEFT) >= IR_HAND && ir_get(IR_FRONT_RIGHT) >= IR_HAND;
+	return ir_get_median(IR_FRONT_LEFT) >= IR_HAND && ir_get_median(IR_FRONT_RIGHT) >= IR_HAND;
 }
 
 static void print_map(void) {

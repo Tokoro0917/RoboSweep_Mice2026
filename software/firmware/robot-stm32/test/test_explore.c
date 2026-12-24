@@ -32,7 +32,7 @@ static int see(int d) { return twall(rx, ry, d & 3); }
 int wall_front(void) { return see(rd); }
 int wall_left(void) { return see(rd + 1); }
 int wall_right(void) { return see(rd + 3); }
-int32_t ir_get(int i) { (void)i; return hand ? IR_HAND : 0; }
+int32_t ir_get_median(int i) { (void)i; return hand ? IR_HAND : 0; }
 int arm_is_busy(void) { return 0; }
 void stepper_enable(void) { enabled = 1; }
 void stepper_disable(void) { enabled = 0; }

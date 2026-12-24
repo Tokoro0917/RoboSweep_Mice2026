@@ -18,16 +18,16 @@ void wall_control_reset(void) {
 }
 
 int wall_left(void) {
-	return ir_get(IR_LEFT) >= IR_WALL_SIDE;
+	return ir_get_median(IR_LEFT) >= IR_WALL_SIDE;
 }
 
 int wall_right(void) {
-	return ir_get(IR_RIGHT) >= IR_WALL_SIDE;
+	return ir_get_median(IR_RIGHT) >= IR_WALL_SIDE;
 }
 
 int wall_front(void) {
-	return ir_get(IR_FRONT_LEFT) >= IR_WALL_FRONT
-			&& ir_get(IR_FRONT_RIGHT) >= IR_WALL_FRONT;
+	return ir_get_median(IR_FRONT_LEFT) >= IR_WALL_FRONT
+			&& ir_get_median(IR_FRONT_RIGHT) >= IR_WALL_FRONT;
 }
 
 float wall_control_update(float speed) {

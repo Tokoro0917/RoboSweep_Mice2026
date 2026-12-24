@@ -16,6 +16,8 @@ static volatile phase_t phase = PHASE_A;
 static uint16_t lit[IR_COUNT];
 static uint16_t dark[IR_COUNT];
 static volatile int32_t value[IR_COUNT];
+static volatile int32_t history[IR_COUNT][IR_MEDIAN_COUNT];   /* 直近の値（中央値用） */
+static volatile int history_pos = 0;
 static volatile uint32_t updates = 0;
 static volatile float battery = 0.0f;
 
@@ -62,7 +64,9 @@ void ir_on_adc_complete(void) {
 		for (int i = 0; i < IR_COUNT; i++) {
 			int32_t d = (int32_t)lit[i] - (int32_t)dark[i];
 			value[i] = (d > 0) ? d : 0;
+			history[i][history_pos] = value[i];
 		}
+		history_pos = (history_pos + 1) % IR_MEDIAN_COUNT;
 		updates++;
 		phase = PHASE_A;
 	}
@@ -72,6 +76,25 @@ void ir_on_adc_complete(void) {
 
 int32_t ir_get(int index) {
 	return value[index];
+}
+
+int32_t ir_get_median(int index) {
+	int32_t v[IR_MEDIAN_COUNT];
+	__disable_irq();
+	for (int i = 0; i < IR_MEDIAN_COUNT; i++) {
+		v[i] = history[index][i];
+	}
+	__enable_irq();
+	/* 小さい順に並べて、真ん中を返す */
+	for (int i = 1; i < IR_MEDIAN_COUNT; i++) {
+		int32_t x = v[i];
+		int j = i;
+		for (; j > 0 && v[j - 1] > x; j--) {
+			v[j] = v[j - 1];
+		}
+		v[j] = x;
+	}
+	return v[IR_MEDIAN_COUNT / 2];
 }
 
 uint32_t ir_update_count(void) {
