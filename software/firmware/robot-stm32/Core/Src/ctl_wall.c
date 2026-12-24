@@ -18,11 +18,11 @@ void wall_control_reset(void) {
 }
 
 int wall_left(void) {
-	return ir_get(IR_LEFT) >= IR_WALL_SIDE;
+	return ir_get(IR_LEFT) >= IR_WALL_LEFT;
 }
 
 int wall_right(void) {
-	return ir_get(IR_RIGHT) >= IR_WALL_SIDE;
+	return ir_get(IR_RIGHT) >= IR_WALL_RIGHT;
 }
 
 int wall_front(void) {
@@ -44,24 +44,27 @@ float wall_control_update(float speed) {
 	int32_t l = ir_get(IR_LEFT);
 	int32_t r = ir_get(IR_RIGHT);
 	/* 壁がない・値が急に跳ねた側は使わない */
-	int use_l = (l >= IR_WALL_SIDE) && (l - prev_left <= IR_JUMP_LIMIT);
-	int use_r = (r >= IR_WALL_SIDE) && (r - prev_right <= IR_JUMP_LIMIT);
+	int use_l = (l >= IR_WALL_LEFT) && (l - prev_left <= IR_JUMP_LIMIT);
+	int use_r = (r >= IR_WALL_RIGHT) && (r - prev_right <= IR_JUMP_LIMIT);
 	prev_left = l;
 	prev_right = r;
 
 	int front_near = ir_get(IR_FRONT_LEFT) > IR_FRONT_TOO_NEAR
 			|| ir_get(IR_FRONT_RIGHT) > IR_FRONT_TOO_NEAR;
 
+	/* 真ん中からのずれ。左右でセンサの強さが違うので、真ん中の値が IR_CENTER_REF になるようにそろえる */
+	float dl = (float)(l - IR_CENTER_LEFT) * (IR_CENTER_REF / (float)IR_CENTER_LEFT);
+	float dr = (float)(r - IR_CENTER_RIGHT) * (IR_CENTER_REF / (float)IR_CENTER_RIGHT);
 	/* error > 0: 右の壁に近い（左へ寄せたい） */
 	float error;
 	if (front_near) {
 		error = 0.0f;
 	} else if (use_l && use_r) {
-		error = (float)(r - IR_CENTER_RIGHT) - (float)(l - IR_CENTER_LEFT);
+		error = dr - dl;
 	} else if (use_r) {
-		error = 2.0f * (float)(r - IR_CENTER_RIGHT);
+		error = 2.0f * dr;
 	} else if (use_l) {
-		error = -2.0f * (float)(l - IR_CENTER_LEFT);
+		error = -2.0f * dl;
 	} else {
 		error = 0.0f;
 	}

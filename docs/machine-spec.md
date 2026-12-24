@@ -285,7 +285,7 @@ maze,moves,x,y,dir,left,front,right,cmd
   - Y（左）のボタンで左に回るか
   - 前進中に横の壁に近づいたとき、壁から離れる向きに直るか
   - 違っていたら `config.h` の `STEPPER_SWAP_WHEELS`・`STEPPER_*_DIR_FORWARD_HIGH`・`IR_*` を直す
-- [ ] ログ（USART2）が出るか。壁センサの値を **2 台それぞれ** で見て、`IR_WALL_SIDE`・`IR_WALL_FRONT`・`IR_CENTER_*` を決める（自律機は `sensor_auto.h`、リモコン機は `sensor_remote.h`）
+- [ ] ログ（USART2）が出るか。壁センサの値を **2 台それぞれ** で見て、`IR_WALL_LEFT`・`IR_WALL_RIGHT`・`IR_WALL_FRONT`・`IR_CENTER_*` を決める（自律機は `sensor_auto.h`、リモコン機は `sensor_remote.h`）
 - [ ] アーム（F・R・L）と吸引ファン（Back）が前と同じように動くか
 - [ ] タイヤの直径と、左右のタイヤの間隔。1区画（180mm）進ませて、実際に進んだ距離を測る
 - [ ] SLA7073 の分割の設定（今は 1パルスで 0.9度 回るとして計算している）

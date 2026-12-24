@@ -101,6 +101,8 @@
 #define IR_JUMP_LIMIT           100
 
 /* 横の壁制御（PD）。出力は左右の車輪の速度差の半分 [mm/s] */
+/* 横のずれは、真ん中の値がこの大きさになるようにそろえてから使う（WALL_KP はこの大きさのときの値） */
+#define IR_CENTER_REF           2500.0f
 #define WALL_KP                 0.02f
 #define WALL_KD                 0.0f
 #define WALL_REF_SPEED          300.0f  /* この速度のときにゲインが 1 倍 */

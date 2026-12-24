@@ -10,7 +10,8 @@
 #define INC_SENSOR_AUTO_H_
 
 /* 壁があるとみなす値。壁があるときとないときの、中間くらいにする */
-#define IR_WALL_SIDE            1500    /* 横（ir_l, ir_r） */
+#define IR_WALL_LEFT            1500    /* 左（ir_l） */
+#define IR_WALL_RIGHT           1500    /* 右（ir_r） */
 #define IR_WALL_FRONT           450     /* 前（ir_fl, ir_fr） */
 
 /* 左右に壁がある区画の中央に置いたときの、横のセンサの値 */
