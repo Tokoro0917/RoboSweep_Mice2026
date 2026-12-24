@@ -115,6 +115,20 @@ int main(void) {
 	motion_stop();
 	run(10);
 
+	/* --- 右に回るときだけ、車輪を多く回す --- */
+	double from = fake_wheel_mm[STEPPER_LEFT] - fake_wheel_mm[STEPPER_RIGHT];
+	motion_turn(-90.0f, 180.0f, 720.0f);
+	run_until_done(5000);
+	run(10);
+	check("右に 90 度: 左右の車輪の差 [mm]", fake_wheel_mm[STEPPER_LEFT] - fake_wheel_mm[STEPPER_RIGHT] - from,
+			M_PI / 2.0 * TREAD_RIGHT_TURN_MM, 1.0);
+	from = fake_wheel_mm[STEPPER_RIGHT] - fake_wheel_mm[STEPPER_LEFT];
+	motion_turn(90.0f, 180.0f, 720.0f);
+	run_until_done(5000);
+	run(10);
+	check("左に 90 度: 左右の車輪の差 [mm]", fake_wheel_mm[STEPPER_RIGHT] - fake_wheel_mm[STEPPER_LEFT] - from,
+			M_PI / 2.0 * TREAD_MM, 1.0);
+
 	/* --- 壁制御 --- */
 	fake_ir[IR_LEFT] = IR_CENTER_LEFT;
 	fake_ir[IR_RIGHT] = IR_CENTER_RIGHT + 500;   /* 右の壁に近い */

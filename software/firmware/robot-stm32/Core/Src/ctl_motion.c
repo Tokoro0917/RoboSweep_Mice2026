@@ -47,6 +47,11 @@ static volatile pose_t pose;
 /* ------------------------------------------------------------------ */
 /* 位置の更新（パルス数から）                                            */
 /* ------------------------------------------------------------------ */
+/* 角度の計算に使うタイヤの間隔。その場で右に回っているときだけ変える */
+static float tread(void) {
+	return (speed == 0.0f && turn_speed < 0.0f) ? TREAD_RIGHT_TURN_MM : TREAD_MM;
+}
+
 static void update_odometry(void) {
 	int32_t sl = stepper_get_steps(STEPPER_LEFT);
 	int32_t sr = stepper_get_steps(STEPPER_RIGHT);
@@ -56,7 +61,7 @@ static void update_odometry(void) {
 	prev_steps[STEPPER_RIGHT] = sr;
 
 	float d = (dl + dr) / 2.0f;
-	float dtheta = (dr - dl) / TREAD_MM * DEG_PER_RAD;
+	float dtheta = (dr - dl) / tread() * DEG_PER_RAD;
 	float mid = (pose.theta + dtheta / 2.0f) / DEG_PER_RAD;
 
 	total_distance += d;
@@ -133,7 +138,7 @@ static int side_sees_post(float moved) {
 }
 
 static void output(float v, float w_deg, int use_wall) {
-	float half = w_deg / DEG_PER_RAD * TREAD_MM / 2.0f;
+	float half = w_deg / DEG_PER_RAD * tread() / 2.0f;
 	float right = v + half;
 	float left = v - half;
 	if (use_wall) {
