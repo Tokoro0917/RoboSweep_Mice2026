@@ -50,22 +50,17 @@
 #define WHEEL_MIN_SPEED         72.0f
 
 /*
- * 車輪とピンの組み合わせ（要確認）
+ * 車輪とピンの組み合わせ（下基板のネットリストと部品の配置から決めた。実機で要確認）
  * ------------------------------------------------------------
- * .ioc のピン名は PC8 = MOTOR_CLOCK_R、PC9 = MOTOR_CLOCK_L。
- * 動作していた前のプログラムは PC8 側を「左」と呼んでいたが、旋回と壁制御の
- * 向きから考えると、前のプログラムの左右の名前がそっくり逆で、実物は
- * .ioc のピン名どおりと思われる。
- *
- * このプログラムでは .ioc のピン名どおり（PC8 = 右、PC9 = 左）にしている。
- * パルスと回転方向ピンの組み合わせは、前のプログラムと同じ
- * （右 = PC8 + PB15、左 = PC9 + PB14）。
- * 実機で「前進で両輪が前に回る」「左回りの指令で左に回る」を確かめ、
- * 違っていたら下の値を変える。
+ *   左の車輪 = PC8（パルス）+ PB14（向き）→ IC4 → J2（機体を上から見て、前を上にしたとき左）
+ *   右の車輪 = PC9（パルス）+ PB15（向き）→ IC3 → J1（同じく右）
+ * 注意: 基板と .ioc のピン名は PC8 = MOTOR_CLOCK_R、PC9 = MOTOR_CLOCK_L で、実物の左右と逆。
+ * 前進のときの値は、動いていた前のプログラムと同じ（PB14 = High、PB15 = Low）。
+ * 実機で「前進で両輪が前に回る」「左回りの指令で左に回る」を確かめ、違っていたら下の値を変える。
  */
-#define STEPPER_SWAP_WHEELS             0   /* 1 にすると左右を入れ替える */
-#define STEPPER_RIGHT_DIR_FORWARD_HIGH  0   /* 右（PB15）: 前進のときの値 */
-#define STEPPER_LEFT_DIR_FORWARD_HIGH   1   /* 左（PB14）: 前進のときの値 */
+#define STEPPER_SWAP_WHEELS             0   /* 1 にすると左右を（パルスと向きのピンを組にしたまま）入れ替える */
+#define STEPPER_RIGHT_DIR_FORWARD_HIGH  0   /* 右の車輪: 前進のときの向きのピンの値 */
+#define STEPPER_LEFT_DIR_FORWARD_HIGH   1   /* 左の車輪: 前進のときの向きのピンの値 */
 
 /* ================================================================== */
 /* 走行                                                                */
@@ -79,12 +74,12 @@
 /* ================================================================== */
 /* ADC の並び: [0]=電池(PC4) [1]=SENSOR_1(PC3) [2]=SENSOR_2(PC2) [3]=SENSOR_3(PC1) [4]=SENSOR_4(PC0)
  * SENSORLED_1 で SENSOR_1,2、SENSORLED_2 で SENSOR_3,4 の LED が光る。
- * 前のプログラムは SENSOR_2 を「左」、SENSOR_3 を「右」と呼んでいたが、
- * 車輪と同じ理由で実物は逆（SENSOR_2 = 右）と思われる。要確認。 */
-#define IR_FRONT_RIGHT          0   /* SENSOR_1 */
-#define IR_RIGHT                1   /* SENSOR_2 */
-#define IR_LEFT                 2   /* SENSOR_3 */
-#define IR_FRONT_LEFT           3   /* SENSOR_4 */
+ * 左右と向きは、下基板の部品の配置と、機体全体の CAD のセンサーホルダーの向きから決めた。実機で要確認
+ * （機体の左横だけに壁を置いて、ログの ir_l が増えれば正しい）。 */
+#define IR_FRONT_LEFT           0   /* SENSOR_1 */
+#define IR_LEFT                 1   /* SENSOR_2 */
+#define IR_RIGHT                2   /* SENSOR_3 */
+#define IR_FRONT_RIGHT          3   /* SENSOR_4 */
 
 /* LED を切り替えてから ADC で測るまでの待ち時間 [us] */
 #define IR_SETTLE_US            20
