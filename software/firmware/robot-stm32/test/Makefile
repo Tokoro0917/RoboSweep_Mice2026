@@ -10,6 +10,8 @@
 CFLAGS = -std=gnu11 -Wall -Wextra -O0 -g -Istub -I. -I../Core/Inc
 MOTION_SRCS = test_motion.c fake_hw.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 MAZE_SRCS = test_maze.c sim_maze.c ../Core/Src/maze.c
+# 自律機の壁センサの値（sensor_auto.h）でテストする
+AUTO_DEFS = -DROBOT_MODE=1
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c
 
@@ -38,19 +40,19 @@ test_explore: $(EXPLORE_SRCS) sim_maze.h ../Core/Inc/maze.h ../Core/Inc/ctl_sear
 	$(CC) $(CFLAGS) -DLOG_ENABLE=0 $(EXPLORE_SRCS) -lm -o $@
 
 test_auto: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) $(AUTO_SRCS) -lm -o $@
 
 # スタート区画の後ろが内側（壁がない）の場合
 test_auto_mid: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) -DAUTO_START_X=2 -DAUTO_START_Y=2 -DAUTO_START_DIR=1 $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_START_X=2 -DAUTO_START_Y=2 -DAUTO_START_DIR=1 $(AUTO_SRCS) -lm -o $@
 
 # 自律機 2 台のうちの 2 台目（左上のスタート、ボール 1 個）
 test_auto_2nd: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) -DAUTO_ROBOT_COUNT=2 -DAUTO_ROBOT_ID=1 $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_ROBOT_COUNT=2 -DAUTO_ROBOT_ID=1 $(AUTO_SRCS) -lm -o $@
 
 # 自律機 2 台のうちの 1 台目。道の途中に、もう 1 台が止まっている
 test_auto_peer: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) -DAUTO_ROBOT_COUNT=2 -DAUTO_ROBOT_ID=0 -DTEST_PEER $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_ROBOT_COUNT=2 -DAUTO_ROBOT_ID=0 -DTEST_PEER $(AUTO_SRCS) -lm -o $@
 
 test_ir: test_ir.c ../Core/Src/drv_ir.c ../Core/Inc/drv_ir.h ../Core/Inc/config.h stub_ir/adc.h stub_ir/main.h
 	$(CC) -std=gnu11 -Wall -Wextra -O0 -g -Istub_ir -I../Core/Inc test_ir.c ../Core/Src/drv_ir.c -o $@
@@ -60,11 +62,11 @@ test_link: test_link.c ../Core/Src/drv_link.c ../Core/Inc/drv_link.h stub_link/u
 
 # 相手が投げ込んだボールが 2 個ある。投げたあとに見回して見つけ、拾って投げる
 test_auto_scan: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) -DTEST_EXTRA_BALLS=2 $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DTEST_EXTRA_BALLS=2 $(AUTO_SRCS) -lm -o $@
 
 # 5 回に 1 回つかみ損ねる（ボールが吸い付かず床に残る）。カメラで気づいて、つかみ直すか
 test_auto_catch: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) -DTEST_CATCH_FAIL_PCT=20 -DTEST_EXTRA_BALLS=2 $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DTEST_CATCH_FAIL_PCT=20 -DTEST_EXTRA_BALLS=2 $(AUTO_SRCS) -lm -o $@
 
 test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@

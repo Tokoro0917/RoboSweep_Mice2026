@@ -57,9 +57,16 @@ static const step_t SEQ_THROW[] = {
 	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_PSI), ARM_THROW_TIME },
 	{ ACT_WAIT, ARM_THROW_UPPER_WAIT_MS, 0, 0 },
 	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_PHI), ARM_THROW_TIME },
-	{ ACT_WAIT, ARM_THROW_END_WAIT_MS, 0, 0 },
+	/* 根元を振っている途中でファンを切って、ボールを離す */
+	{ ACT_WAIT, ARM_THROW_FAN_OFF_MS, 0, 0 },
+	{ ACT_FAN, 0, 0, 0 },
+	{ ACT_WAIT, ARM_THROW_END_WAIT_MS - ARM_THROW_FAN_OFF_MS, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
 };
+
+#if ARM_THROW_FAN_OFF_MS < 0 || ARM_THROW_FAN_OFF_MS > ARM_THROW_END_WAIT_MS
+#error "ARM_THROW_FAN_OFF_MS は 0〜ARM_THROW_END_WAIT_MS にしてください"
+#endif
 
 /* 持ち上げて運ぶ: 投げる前の「構える」姿勢にする。ファンは ON のまま（自律走行用） */
 static const step_t SEQ_CARRY[] = {

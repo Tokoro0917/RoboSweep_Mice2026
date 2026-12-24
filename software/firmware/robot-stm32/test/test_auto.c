@@ -248,7 +248,8 @@ static void report_throw(void) {
 
 /*
  * 機体の位置から、にせの壁センサの値を作る。
- * 横のセンサは、区画の中央にいるとき IR_CENTER_*、壁に 1mm 近づくごとに IR_PER_MM 増える。
+ * 横のセンサは、区画の中央にいるとき IR_CENTER_*、壁に 1mm 近づくごとに増える。増え方は反応の強さに比例し、
+ * 中央の値が IR_CENTER_REF のセンサで IR_PER_MM。
  * 向きが傾くと、片方の壁に近づくのと同じように見える（センサは車軸より前にあるため）。
  */
 #define IR_PER_MM 20.0
@@ -265,7 +266,8 @@ static void set_ir(void) {
 	double err_deg = fdeg - d * 90.0;
 	err_deg -= 360.0 * floor((err_deg + 180.0) / 360.0);
 	double lat = -(fx - cx) * DY[d] + (fy - cy) * DX[d] + SENSOR_AHEAD_MM * sin(err_deg * M_PI / 180.0);
-	double vl = IR_CENTER_LEFT + IR_PER_MM * lat, vr = IR_CENTER_RIGHT - IR_PER_MM * lat;
+	double vl = IR_CENTER_LEFT * (1.0 + IR_PER_MM * lat / IR_CENTER_REF);
+	double vr = IR_CENTER_RIGHT * (1.0 - IR_PER_MM * lat / IR_CENTER_REF);
 	int is_peer_l = peer_on && x + DX[l] == peer_x && y + DY[l] == peer_y;
 	int is_peer_r = peer_on && x + DX[r] == peer_x && y + DY[r] == peer_y;
 	int is_peer_f = peer_on && x + DX[d] == peer_x && y + DY[d] == peer_y;
