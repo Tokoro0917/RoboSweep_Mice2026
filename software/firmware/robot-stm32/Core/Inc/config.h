@@ -235,6 +235,12 @@
 #define SERVO_ID_LOWER          1   /* 根元 */
 #define SERVO_ID_UPPER          2   /* 先端 */
 
+/* 腕をまっすぐ上に伸ばした姿勢を 0 度にするための補正 [0.1deg]。
+ * サーボに送るときに足す。ホーンの歯の刻みで合わせきれないずれを、ここで合わせる。
+ * 先端はプラスで後ろへ倒れる。0 度で前に傾くなら増やし、後ろに傾くなら減らす。 */
+#define SERVO_OFFSET_LOWER      -50   /* 0 度で約 5 度前に倒れた。根元はプラスで前へ倒れる */
+#define SERVO_OFFSET_UPPER      100   /* 0 度で約 10 度前に傾いた */
+
 /* つかむ: 先端・根元を下ろす → 待つ → ファン ON */
 #define ARM_CATCH_UPPER         500
 #define ARM_CATCH_LOWER         1500
