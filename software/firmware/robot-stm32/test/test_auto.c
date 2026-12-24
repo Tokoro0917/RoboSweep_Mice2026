@@ -324,6 +324,21 @@ static int true_dist(int ax, int ay, int bx, int by, int skip_x, int skip_y, int
 	return dist[bx][by];
 }
 
+/* 今いる区画から、もう 1 台とボールの区画を通らずに、投げられる場所のどれかへ行けるか */
+static int throw_spot_reachable(void) {
+	field_pose();
+	int cx = cur_cell_x(), cy = cur_cell_y(), ok = 0;
+	skip_balls = 1;
+	for (int x = 0; x < MAZE_SIZE && !ok; x++) for (int y = 0; y < MAZE_SIZE && !ok; y++) for (int d = 0; d < 4 && !ok; d++) {
+		int ax = x + DX[d], ay = y + DY[d], bx = ax + DX[d], by = ay + DY[d];
+		if (!in(ax, ay) || !in(bx, by)) continue;
+		if (!ours[x][y] || !ours[ax][ay] || ours[bx][by] || twall(x, y, d) || !twall(ax, ay, d)) continue;
+		ok = true_dist(cx, cy, x, y, peer_x, peer_y, NULL, NULL) >= 0;
+	}
+	skip_balls = 0;
+	return ok;
+}
+
 static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	make_maze(seed, 6);   /* AUTO_BALLS（x < 6）が自分の陣地に入るようにする */
 	sim_open(AUTO_START_X, AUTO_START_Y, AUTO_START_DIR);   /* ゲートの先は通れる */
@@ -411,6 +426,8 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 			if ((AUTO_ROBOT_COUNT < 2 || owner2[i] == AUTO_ROBOT_ID)
 					&& true_dist(AUTO_START_X, AUTO_START_Y, BALLS[i][0], BALLS[i][1], peer_x, peer_y, NULL, NULL) < 0) ok_path = 0;
 		skip_balls = 0;
+		/* ボールを持っているなら、投げる場所への道がふさがれているときも待つのが正しい */
+		if (holding && !throw_spot_reachable()) ok_path = 0;
 		if (!ok_path) { blocked_ok++; return; }   /* もう 1 台が唯一の道をふさいでいる。待ち続けるのが正しい */
 	}
 	if (auto_status() != AUTO_DONE) { FAIL("迷路 %u: 終わらない（状態 %d、%d 回投げた）", seed, auto_status(), auto_throw_count()); return; }
