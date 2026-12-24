@@ -101,6 +101,8 @@
 #define IR_JUMP_LIMIT           100
 
 /* 横の壁制御（PD）。出力は左右の車輪の速度差の半分 [mm/s] */
+/* 横のずれは、真ん中の値がこの大きさになるようにそろえてから使う（WALL_KP はこの大きさのときの値） */
+#define IR_CENTER_REF           2500.0f
 #define WALL_KP                 0.02f
 #define WALL_KD                 0.0f
 #define WALL_REF_SPEED          300.0f  /* この速度のときにゲインが 1 倍 */
@@ -111,8 +113,11 @@
 /* ================================================================== */
 /* 分圧比（回路図・ネットリストで R4 = 100k、R5 = 22k を確認済み） */
 #define BATTERY_DIVIDER         ((100.0f + 22.0f) / 22.0f)
-/* これより低い状態が 1 秒続いたら LED で知らせる（3S Li-Po を想定） */
-#define BATTERY_LOW_V           10.8f
+/* ならした電圧がこれ以下の状態が 1 秒続いたら、LED を全部点滅させて知らせる
+ * （3S Li-Po を想定）。一度知らせたら、電源を切るまで点滅を続ける。 */
+#define BATTERY_LOW_V           11.1f
+/* 電圧をならす時間 [ms]。ADC の値は 1 回ごとに 0.5V ほどぶれるため */
+#define BATTERY_FILTER_MS       1000.0f
 
 /* ================================================================== */
 /* リモコン                                                            */
@@ -256,10 +261,10 @@
  *             0 = 腕に直角（腕を前に水平にしたとき、口が真下を向く）。+ は口が前・上へ回る向き（+900 で口が腕の先を向く）
  * サーボに送る角度 = ZERO + SIGN × 姿勢の角度。ZERO と SIGN は実機で 1 回だけ合わせる（docs/arm-tuning.md）。
  */
-#define ARM_LOWER_ZERO          1800  /* φ = 0（腕が前に水平）のときのサーボ1 の角度。要確認 */
-#define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1。要確認 */
-#define ARM_UPPER_ZERO          500   /* ψ = 0（口が腕に直角）のときのサーボ2 の角度。要確認 */
-#define ARM_UPPER_SIGN          1     /* 口が前・上へ回るとサーボ2 の角度が増えるなら 1。要確認 */
+#define ARM_LOWER_ZERO          850   /* φ = 0（腕が前に水平）のときのサーボ1 の角度。2026-12-24 リモコン機で合わせた（真上 A1 = -50） */
+#define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1（リモコン機で確認：+ で腕が前へ倒れた） */
+#define ARM_UPPER_ZERO          (-800) /* ψ = 0（口が腕に直角）のときのサーボ2 の角度。2026-12-24 リモコン機で合わせた（口が真上 A2 = 100） */
+#define ARM_UPPER_SIGN          1     /* 口が前・上へ回るとサーボ2 の角度が増えるなら 1（リモコン機で確認：+ で口が後ろへ回った） */
 #define ARM_LOWER(phi)          (ARM_LOWER_ZERO + ARM_LOWER_SIGN * (phi))
 #define ARM_UPPER(psi)          (ARM_UPPER_ZERO + ARM_UPPER_SIGN * (psi))
 #define ARM_SERVO_LIMIT         1500  /* サーボが動ける範囲 ±150° */
@@ -293,22 +298,27 @@
 
 /* 投げる: 構える → 待つ → 先端を振る → 少し待つ → 根元を振る
  * 構える: 腕を後ろへ 45° 倒し、口をほぼ真上に向けてボールを載せる（140° より後ろへ倒すと、腕がバッテリーケースに当たる）
- * 根元を 135° → 60° と 75° 振るのは、実機で 1 マス手前から壁を越えた前の投げ方（根元 45° → 120°）と同じ（docs/design/ball-throw.md） */
+ * 根元は 135° → 70° と 65° 振る。前の 135° → 60°（75°、実機で 1 マス手前から壁を越えた前の投げ方と同じ振り幅）から、
+ * 軌道を高くするために早めに止めるようにした（docs/design/ball-throw.md） */
 #define ARM_THROW_READY_PHI     1350
 #define ARM_THROW_READY_PSI     500
 #define ARM_THROW_READY_TIME    75
 #define ARM_THROW_READY_WAIT_MS 1000
-#define ARM_THROW_PSI           300   /* 投げる強さ・向きは実機で合わせる */
-#define ARM_THROW_UPPER_WAIT_MS 50
-#define ARM_THROW_PHI           600
-#define ARM_THROW_TIME          10
+#define ARM_THROW_PSI           400   /* 投げる強さ・向きは実機で合わせる。300 → 400：軌道を高くするため、口を上向きで止める */
+#define ARM_THROW_UPPER_WAIT_MS 0     /* 先端と根元を同時に振る（先の速さが足し算になる）。前は 50ms 待ってから根元を振っていた */
+#define ARM_THROW_PHI           700   /* 600 → 700：早めに止めて、ボールが高い向きに離れるようにした（2026-12-24）。口は水平から 20° 上を向いて止まる */
+#define ARM_THROW_TIME          0     /* 0 = サーボの最高速（RS204MD）。前は 10（0.1 秒）。遠くへ飛ばすため（2026-12-24） */
 #define ARM_THROW_END_WAIT_MS   300
+/* 根元を振り始めてから、ファンを切るまで [ms]。ファンを回したままだとボールが離れない。
+ * 切ってもインペラはすぐには止まらないので、まずは振り始めと同時（0）。
+ * 振る前にボールが落ちるなら増やす（ARM_THROW_END_WAIT_MS まで） */
+#define ARM_THROW_FAN_OFF_MS    0
 
 /* ================================================================== */
 /* 吸引ファン（TIM4_CH4 = PB9）                                         */
 /* ================================================================== */
 /* ON のときの強さ [%]（0〜100）。全力（100）にはしない */
-#define FAN_POWER_PERCENT       10
+#define FAN_POWER_PERCENT       20   /* 10% では吸う力が足りなかった（2026-12-24 リモコン機）。モーターは 7.4V 用なので、3S（最大 12.6V）では 55% 以下にする */
 
 /* PB9 が High のときファンが回る（上基板の Q5 は N-MOSFET、IRLML6344）。
  * PWM は 1kHz（TIM4 は 90MHz ÷ 900 ÷ 100）。1 周期 100 カウントなので、比較値 = % になる。

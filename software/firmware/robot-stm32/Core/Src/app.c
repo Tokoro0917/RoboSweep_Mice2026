@@ -133,19 +133,39 @@ static void remote_control(uint8_t b) {
 /* ------------------------------------------------------------------ */
 static void update_battery(uint32_t now) {
 	static uint32_t last = 0;
+	static float filtered = 0.0f;
 	uint32_t dt = now - last;
 	last = now;
-	if (battery_voltage() > 1.0f && battery_voltage() < BATTERY_LOW_V) {
+	float v = battery_voltage();
+	if (v <= 1.0f) {   /* 電池がつながっていない（USB だけ）ときは知らせない */
+		filtered = 0.0f;
+		battery_low_ms = 0;
+		return;
+	}
+	if (filtered <= 1.0f) {
+		filtered = v;
+	} else {
+		filtered += (v - filtered) * ((float)dt / (BATTERY_FILTER_MS + (float)dt));
+	}
+	if (filtered <= BATTERY_LOW_V) {
 		battery_low_ms += dt;
 	} else {
 		battery_low_ms = 0;
 	}
-	battery_low = battery_low_ms >= 1000;
+	if (battery_low_ms >= 1000) {
+		battery_low = 1;   /* 止まると電圧が戻るので、一度知らせたら点滅を続ける */
+	}
 }
 
 static void update_leds(uint32_t now) {
-	uint32_t period = battery_low ? 200 : 1000;
-	led_set(LED_1, (now % period) < period / 2);
+	if (battery_low) {   /* 電池が少ない: LED を全部いっしょに点滅させる */
+		int on = (now % 200) < 100;
+		led_set(LED_1, on);
+		led_set(LED_2, on);
+		led_set(LED_T1, on);
+		return;
+	}
+	led_set(LED_1, (now % 1000) < 500);
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	switch (auto_status()) {
 	case AUTO_WAIT_GATE: led_set(LED_2, 1); break;

@@ -65,9 +65,9 @@ make -C software/firmware/robot-stm32/test
 | リモコン機 | `Ctrl+Shift+B` →「リモコン機」（`make flash-remote`） | `MySWEEP1 start (remote)` |
 
 - 機体に「自律」「リモコン」のシールを貼り、書き込む前につないだ機体を確かめてください。
-- 壁センサの値は 2 台で違うので、**1 台ずつ測って**、自律機は `Core/Inc/sensor_auto.h`、リモコン機は `Core/Inc/sensor_remote.h` に書きます。書き込むときに自動で切り替わります。今はどちらも仮の値です。
+- 壁センサの値は 2 台で違うので、**1 台ずつ測って**、自律機は `Core/Inc/sensor_auto.h`、リモコン機は `Core/Inc/sensor_remote.h` に書きます。書き込むときに自動で切り替わります。リモコン機の横のセンサは測った値（2026-12-24）、それ以外はまだ仮の値です。
   1. 左右に壁がある区画の中央に置く → ログの `ir_l`・`ir_r` を `IR_CENTER_LEFT`・`IR_CENTER_RIGHT` に書く
-  2. 横の壁があるときとないときの `ir_l`・`ir_r` を比べ、中間を `IR_WALL_SIDE` に書く
+  2. 横の壁があるときとないときの `ir_l`・`ir_r` を比べ、中間を `IR_WALL_LEFT`・`IR_WALL_RIGHT` に書く
   3. 区画の中央で、前の壁があるときとないときの `ir_fl`・`ir_fr` を比べ、中間を `IR_WALL_FRONT` に書く
 - リモコンの送り先（`remote-controller.ino` の `receiverAddress`）は、**リモコン機**に載せた ESP32 の MAC アドレスにします。
 - 自律機が 1 台のときは `AUTO_ROBOT_COUNT` を 1 のままにします。自律機が `AUTO_BALLS` のボールを全部取りに行きます。
