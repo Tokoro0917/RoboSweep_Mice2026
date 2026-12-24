@@ -30,6 +30,11 @@ int wall_front(void) {
 			&& ir_get_median(IR_FRONT_RIGHT) >= IR_WALL_FRONT;
 }
 
+int wall_front_far(void) {
+	return ir_get_median(IR_FRONT_LEFT) >= IR_WALL_FRONT_FAR
+			&& ir_get_median(IR_FRONT_RIGHT) >= IR_WALL_FRONT_FAR;
+}
+
 float wall_control_update(float speed) {
 	if (speed <= 0.0f) {
 		return 0.0f;

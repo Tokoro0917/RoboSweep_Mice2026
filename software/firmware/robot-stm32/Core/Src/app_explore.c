@@ -37,6 +37,21 @@ static int side_left, side_right;
 static float straight_from;   /* 進み始めたときの motion_distance() */
 static int side_read;         /* 1 = 今の 1 区画で、もう読んだ */
 
+/* 境目で読んだ前の壁（1 / 0、読んでいなければ -1）。今は、中央で読んだ結果と比べるために記録するだけ */
+static int far_front;
+
+/* 走行の記録 */
+typedef struct {
+	int8_t x, y, dir, left, front, right, far;   /* 壁を見た区画と向き */
+	int16_t side_l, side_r, far_l, far_r, mid_l, mid_r;   /* 途中で読んだ左右・前の左右、中央で読んだ前の左右 */
+} record_t;
+static record_t records[EXPLORE_RECORD_COUNT];
+static int record_count;
+static record_t reading;   /* 今の区画の分 */
+static int finished;       /* 0 = 途中で止めた、1 = 失敗、2 = 終わった */
+static int has_report;
+static uint32_t report_at;
+
 static int look_count;        /* スタートの区画で見た方向の数 */
 
 /* リモコンの Back で始める。0 = いったん離すのを待つ、1 = 押すのを待つ、2 = 押した（離すと始まる） */
@@ -101,6 +116,23 @@ void app_explore_abort(void) {
 	back_step = 0;   /* 止めた Back を離したときに、また始まらないようにする */
 }
 
+/* 覚えた地図と、区画ごとの記録を出す */
+static void report(void) {
+#if LOG_ENABLE
+	int differ = 0;
+	printf("report moves=%d result=%s\r\n", search_moves(), finished == 2 ? "done" : finished == 1 ? "failed" : "abort");
+	printf("rec,x,y,dir,left,front,right,far,side_l,side_r,far_l,far_r,mid_l,mid_r\r\n");
+	for (int i = 0; i < record_count; i++) {
+		const record_t *r = &records[i];
+		differ += r->far >= 0 && r->far != r->front;
+		printf("rec,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\r\n", r->x, r->y, r->dir, r->left, r->front, r->right,
+				r->far, r->side_l, r->side_r, r->far_l, r->far_r, r->mid_l, r->mid_r);
+	}
+	printf("report end cells=%d far_differ=%d\r\n", record_count, differ);
+#endif
+	print_map();
+}
+
 static void go_straight(void) {
 	motion_straight(CELL_MM, EXPLORE_SPEED, 0.0f, EXPLORE_ACCEL, EXPLORE_WALL_CONTROL);
 	straight_from = motion_distance();
@@ -115,7 +147,7 @@ static void turn(float angle, int then_forward) {
 }
 
 static void finish(search_cmd_t cmd) {
-	(void)cmd;   /* ログを出さないときは使わない */
+	finished = cmd == SEARCH_DONE ? 2 : 1;
 	motion_stop();
 	stepper_disable();
 #if LOG_ENABLE
@@ -130,6 +162,19 @@ static void decide(void) {
 	int front = wall_front();
 	int left = side_left;
 	int right = side_right;
+	reading.x = search_cell().x;
+	reading.y = search_cell().y;
+	reading.dir = (int8_t)search_heading();
+	reading.left = (int8_t)left;
+	reading.front = (int8_t)front;
+	reading.right = (int8_t)right;
+	reading.far = (int8_t)far_front;
+	reading.mid_l = (int16_t)ir_get_median(IR_FRONT_LEFT);
+	reading.mid_r = (int16_t)ir_get_median(IR_FRONT_RIGHT);
+	if (record_count < EXPLORE_RECORD_COUNT) {
+		records[record_count++] = reading;
+	}
+	far_front = -1;   /* 次に進むまでは、境目で読んだ値はない */
 	search_cmd_t cmd = search_step(left, front, right);
 #if LOG_ENABLE
 	/* x, y, 向きは、この動きを終えたあとの値 */
@@ -203,6 +248,11 @@ static void run(uint32_t now) {
 		if (!side_read && motion_distance() - straight_from >= EXPLORE_SIDE_READ_MM) {
 			side_left = wall_left();
 			side_right = wall_right();
+			far_front = wall_front_far();
+			reading.side_l = (int16_t)ir_get_median(IR_LEFT);
+			reading.side_r = (int16_t)ir_get_median(IR_RIGHT);
+			reading.far_l = (int16_t)ir_get_median(IR_FRONT_LEFT);
+			reading.far_r = (int16_t)ir_get_median(IR_FRONT_RIGHT);
 			side_read = 1;
 		}
 		if (!motion_is_busy()) {
@@ -240,6 +290,10 @@ void app_explore_update(uint32_t now, uint8_t buttons) {
 			break;
 		}
 		back_step = 1;
+		if (has_report && now - report_at >= EXPLORE_REPORT_MS) {
+			report_at = now;
+			report();
+		}
 		if (hand_detected()) {
 			state = EXPLORE_ARMED;
 			mark = now;
@@ -272,6 +326,11 @@ void app_explore_update(uint32_t now, uint8_t buttons) {
 			state = EXPLORE_RUNNING;
 			step = RUN_LOOK;
 			look_count = 0;
+			record_count = 0;
+			reading = (record_t){ 0 };
+			far_front = -1;
+			finished = 0;
+			has_report = 1;
 			mark = now;
 		}
 		break;

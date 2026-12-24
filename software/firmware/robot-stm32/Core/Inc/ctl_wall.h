@@ -17,5 +17,7 @@ float wall_control_update(float speed);
 int wall_left(void);
 int wall_right(void);
 int wall_front(void);
+/* 区画の境目を過ぎたところで、入っていく区画の前の壁を見る */
+int wall_front_far(void);
 
 #endif /* INC_CTL_WALL_H_ */

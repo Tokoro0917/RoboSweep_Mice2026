@@ -37,6 +37,7 @@ static int side(int d) { if (busy == 0) { side_read_stopped++; return 1; } retur
 int wall_left(void) { return side(rd + 1); }
 int wall_right(void) { return side(rd + 3); }
 static float dist_mm;
+int wall_front_far(void) { if (busy == 0) side_read_stopped++; return see(rd); }
 float motion_distance(void) { return dist_mm; }
 static int going;
 int32_t ir_get_median(int i) { (void)i; return hand ? IR_HAND : 0; }

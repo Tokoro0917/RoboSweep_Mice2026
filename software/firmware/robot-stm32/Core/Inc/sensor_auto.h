@@ -13,6 +13,9 @@
 #define IR_WALL_SIDE            1500    /* 横（ir_l, ir_r） */
 #define IR_WALL_FRONT           450     /* 前（ir_fl, ir_fr） */
 
+/* 区画の境目を 13mm 過ぎたところで、入っていく区画の前の壁があるとみなす値（まだ測っていない） */
+#define IR_WALL_FRONT_FAR       280
+
 /* 左右に壁がある区画の中央に置いたときの、横のセンサの値 */
 #define IR_CENTER_LEFT          2500    /* ir_l */
 #define IR_CENTER_RIGHT         2500    /* ir_r */
