@@ -12,7 +12,8 @@
       "options": [
         { "label": "自律機", "value": "auto" },
         { "label": "リモコン機", "value": "remote" },
-        { "label": "練習用: 迷路の探索（手をかざすと走り出す）", "value": "explore" }
+        { "label": "練習用: 自律機で迷路の探索（リモコンの Back で走り出す）", "value": "explore" },
+        { "label": "確認用: 自律機をリモコンで動かす", "value": "remote-on-auto" }
       ]
     }
   ],

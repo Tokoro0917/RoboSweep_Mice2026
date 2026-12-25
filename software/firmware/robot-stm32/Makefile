@@ -2,11 +2,12 @@
 #   make        … build/MySWEEP1.elf と .bin を作る
 #   make flash  … ビルドして ST-LINK で書き込む（STM32_Programmer_CLI が必要）
 #   make clean  … build/ を消す
-# 機体ごとのプログラム（ハードは同じ。config.h は書き換えなくてよい）
+# 機体ごとのプログラム（機体ごとに違う値は Core/Inc/robot_auto.h と robot_remote.h から入る）
 #   make flash-auto     … 自律機に書き込む
 #   make flash-remote   … リモコン機に書き込む
-#   make flash-explore  … 練習用。リモコン機 + 手をかざすと迷路を探索する
-#   make auto / remote / explore … ビルドだけ（build/auto/ などにできる）
+#   make flash-explore  … 練習用。自律機に、迷路を探索するプログラムを書き込む
+#   make flash-remote-on-auto … 確認用。自律機に、リモコンのプログラムを書き込む
+#   make auto / remote / explore / remote-on-auto … ビルドだけ（build/auto/ などにできる）
 #   何も付けない make / make flash は、config.h の ROBOT_MODE のとおり
 # 必要なもの: arm-none-eabi-gcc（Ubuntu: apt install gcc-arm-none-eabi libnewlib-arm-none-eabi）
 # 設定は、以前使っていた STM32CubeIDE の Debug 構成に合わせています。
@@ -24,8 +25,11 @@ ROBOT_DEFS = -DROBOT_MODE=0 -DEXPLORE_ENABLE=0
 else ifeq ($(ROBOT),explore)
 BUILD   = build/explore
 ROBOT_DEFS = -DROBOT_MODE=0 -DEXPLORE_ENABLE=1
+else ifeq ($(ROBOT),remote-on-auto)
+BUILD   = build/remote-on-auto
+ROBOT_DEFS = -DROBOT_MODE=0 -DEXPLORE_ENABLE=0 -DROBOT_BODY=1
 else
-$(error ROBOT は auto / remote / explore のどれか)
+$(error ROBOT は auto / remote / explore / remote-on-auto のどれか)
 endif
 PREFIX  = arm-none-eabi-
 CC      = $(PREFIX)gcc
@@ -67,13 +71,13 @@ $(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
 	$(OBJCOPY) -O binary $< $@
 
 # 機体ごとのビルドと書き込み
-auto remote explore:
+auto remote explore remote-on-auto:
 	$(MAKE) ROBOT=$@ all
-flash-auto flash-remote flash-explore:
+flash-auto flash-remote flash-explore flash-remote-on-auto:
 	$(MAKE) ROBOT=$(patsubst flash-%,%,$@) flash
 
 clean:
 	$(call RMDIR,$(BUILD))
 
 -include $(OBJS:.o=.d)
-.PHONY: all clean auto remote explore flash-auto flash-remote flash-explore
+.PHONY: all clean auto remote explore remote-on-auto flash-auto flash-remote flash-explore flash-remote-on-auto

@@ -2,7 +2,7 @@
  * config.h
  *
  * 機体のパラメータ。調整するときは、基本的にこのファイルだけを書き換える。
- * 壁センサのしきい値だけは、機体ごとの sensor_auto.h / sensor_remote.h に書く。
+ * 機体ごとに違う値（車輪の向き・サーボの基準・壁センサのしきい値）だけは、robot_auto.h / robot_remote.h に書く。
  *
  * 単位: 距離 mm / 速度 mm/s / 加速度 mm/s^2 / 角度 deg / 角速度 deg/s / 時間 ms
  * 向き: 前が +、左回りが +
@@ -24,6 +24,24 @@
  * 試合では必ず 0 にする。スタートゲートが開いたときに、手を離したと間違えて走り出すことがある */
 #ifndef EXPLORE_ENABLE
 #define EXPLORE_ENABLE          0
+#endif
+
+/* どの機体に書き込むか。機体ごとに違う値を、robot_auto.h / robot_remote.h から読み込む。
+ * 指定しなければ、自律と探索は自律機、リモコンはリモコン機。
+ * 自律機をリモコンで動かすとき（make flash-remote-on-auto）は、外から ROBOT_BODY_AUTO に決める */
+#define ROBOT_BODY_REMOTE       0
+#define ROBOT_BODY_AUTO         1
+#ifndef ROBOT_BODY
+#if ROBOT_MODE == ROBOT_MODE_AUTO || EXPLORE_ENABLE
+#define ROBOT_BODY              ROBOT_BODY_AUTO
+#else
+#define ROBOT_BODY              ROBOT_BODY_REMOTE
+#endif
+#endif
+#if ROBOT_BODY == ROBOT_BODY_AUTO
+#include "robot_auto.h"
+#else
+#include "robot_remote.h"
 #endif
 
 /* ================================================================== */
@@ -62,12 +80,10 @@
  *   左の車輪 = PC8（パルス）+ PB14（向き）→ IC4 → J2（機体を上から見て、前を上にしたとき左）
  *   右の車輪 = PC9（パルス）+ PB15（向き）→ IC3 → J1（同じく右）
  * 注意: 基板と .ioc のピン名は PC8 = MOTOR_CLOCK_R、PC9 = MOTOR_CLOCK_L で、実物の左右と逆。
- * 前進のときの値は、動いていた前のプログラムと同じ（PB14 = High、PB15 = Low）。
- * 実機で「前進で両輪が前に回る」「左回りの指令で左に回る」を確かめ、違っていたら下の値を変える。
+ * 前進のときの向きのピンの値（STEPPER_*_DIR_FORWARD_HIGH）は、機体ごとに robot_auto.h / robot_remote.h に書く。
+ * 実機で「前進で両輪が前に回る」「左回りの指令で左に回る」を確かめ、違っていたら直す。
  */
 #define STEPPER_SWAP_WHEELS             0   /* 1 にすると左右を（パルスと向きのピンを組にしたまま）入れ替える */
-#define STEPPER_RIGHT_DIR_FORWARD_HIGH  0   /* 右の車輪: 前進のときの向きのピンの値 */
-#define STEPPER_LEFT_DIR_FORWARD_HIGH   1   /* 左の車輪: 前進のときの向きのピンの値 */
 
 /* ================================================================== */
 /* 走行                                                                */
@@ -101,14 +117,7 @@
 #define IR_SIDE_AHEAD_MM        77.0f
 #define IR_POST_SKIP_MM         30.0f
 
-/* センサの値は機体ごとに違うので、しきい値（IR_WALL_*、IR_CENTER_*、IR_FRONT_TOO_NEAR、IR_HAND）は
- * 機体ごとのファイルに書く。書き込むプログラムで自動で切り替わる。
- * 練習用の探索（EXPLORE_ENABLE）は、自律機の走りを確かめるものなので、自律機の値を使う */
-#if ROBOT_MODE == ROBOT_MODE_AUTO || EXPLORE_ENABLE
-#include "sensor_auto.h"
-#else
-#include "sensor_remote.h"
-#endif
+/* しきい値（IR_WALL_*、IR_CENTER_*、IR_FRONT_TOO_NEAR、IR_HAND）は、機体ごとに robot_auto.h / robot_remote.h に書く */
 
 /* 1 回の測定でこれ以上増えたら、壁の切れ目などで値が跳ねたとみなして使わない */
 #define IR_JUMP_LIMIT           100
@@ -253,7 +262,7 @@
 #define EXPLORE_SETTLE_MS       100
 
 /* スタートの合図: 前のセンサ 2 つに手をかざして EXPLORE_HAND_HOLD_MS 待ち、手を離すと、
- * EXPLORE_START_DELAY_MS 後に走り出す。手が近いときの値 IR_HAND は sensor_auto.h */
+ * EXPLORE_START_DELAY_MS 後に走り出す。手が近いときの値 IR_HAND は robot_auto.h */
 #define EXPLORE_HAND_HOLD_MS    500
 #define EXPLORE_START_DELAY_MS  1000
 
@@ -274,12 +283,9 @@
  *   PHI（φ）: 腕の角度。サーボ1 の軸 → サーボ2 の軸 の向きが、前の水平から上へ何度か（900 = 真上、1800 = 後ろの水平）
  *   PSI（ψ）: 吸着ユニットの角度。腕に対する、吸着ユニットの口の向き。
  *             0 = 腕に直角（腕を前に水平にしたとき、口が真下を向く）。+ は口が前・上へ回る向き（+900 で口が腕の先を向く）
- * サーボに送る角度 = ZERO + SIGN × 姿勢の角度。ZERO と SIGN は実機で 1 回だけ合わせる（docs/arm-tuning.md）。
+ * サーボに送る角度 = ZERO + SIGN × 姿勢の角度。ZERO と SIGN は機体ごとに 1 回合わせて、
+ * robot_auto.h / robot_remote.h に書く（docs/arm-tuning.md）。
  */
-#define ARM_LOWER_ZERO          850   /* φ = 0（腕が前に水平）のときのサーボ1 の角度。2026-12-24 リモコン機で合わせた（真上 A1 = -50） */
-#define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1（リモコン機で確認：+ で腕が前へ倒れた） */
-#define ARM_UPPER_ZERO          (-800) /* ψ = 0（口が腕に直角）のときのサーボ2 の角度。2026-12-24 リモコン機で合わせた（口が真上 A2 = 100） */
-#define ARM_UPPER_SIGN          1     /* 口が前・上へ回るとサーボ2 の角度が増えるなら 1（リモコン機で確認：+ で口が後ろへ回った） */
 #define ARM_LOWER(phi)          (ARM_LOWER_ZERO + ARM_LOWER_SIGN * (phi))
 #define ARM_UPPER(psi)          (ARM_UPPER_ZERO + ARM_UPPER_SIGN * (psi))
 #define ARM_SERVO_LIMIT         1500  /* サーボが動ける範囲 ±150° */

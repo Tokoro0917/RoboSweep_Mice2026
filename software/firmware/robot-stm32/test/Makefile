@@ -10,7 +10,7 @@
 CFLAGS = -std=gnu11 -Wall -Wextra -O0 -g -Istub -I. -I../Core/Inc
 MOTION_SRCS = test_motion.c fake_hw.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 MAZE_SRCS = test_maze.c sim_maze.c ../Core/Src/maze.c
-# 自律機の壁センサの値（sensor_auto.h）でテストする
+# 自律機の壁センサの値（robot_auto.h）でテストする
 AUTO_DEFS = -DROBOT_MODE=1
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c

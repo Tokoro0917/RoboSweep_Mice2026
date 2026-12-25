@@ -207,7 +207,7 @@ drv_link.c       受信用 ESP32 からのボタン（UART4）
 drv_led.c        基板の LED
 drv_time.c       時間（ms と us）
 config.h         調整する値はここ
-sensor_auto.h / sensor_remote.h  壁センサのしきい値（自律機 / リモコン機）
+robot_auto.h / robot_remote.h  機体ごとに違う値: 車輪の向き・サーボの基準・壁センサ（自律機 / リモコン機）
 ```
 
 `ctl_` は計算をする部分、`drv_` はハードを直接動かす部分です。`main.c` などの CubeMX が作るファイルは、`USER CODE` の中で上の関数を呼ぶだけにしています。
@@ -285,8 +285,8 @@ maze,moves,x,y,dir,left,front,right,cmd
   - Y（左）のボタンで左に回るか
   - 機体の左横だけに壁を置いたとき、ログの `ir_l` が増えるか（右だけなら `ir_r`）。**車輪とセンサの左右が両方逆だと、壁の補正だけは正しく見えるので、必ずログで見る**
   - 前進中に横の壁に近づいたとき、壁から離れる向きに直るか
-  - 違っていたら `config.h` の `STEPPER_SWAP_WHEELS`・`STEPPER_*_DIR_FORWARD_HIGH`・`IR_*` を直す
-- [ ] ログ（USART2）が出るか。壁センサの値を **2 台それぞれ** で見て、`IR_WALL_LEFT`・`IR_WALL_RIGHT`・`IR_WALL_FRONT`・`IR_CENTER_*` を決める（自律機は `sensor_auto.h`、リモコン機は `sensor_remote.h`）
+  - 違っていたら、その機体の `robot_*.h` の `STEPPER_*_DIR_FORWARD_HIGH`、または `config.h` の `STEPPER_SWAP_WHEELS`・`IR_*` を直す
+- [ ] ログ（USART2）が出るか。壁センサの値を **2 台それぞれ** で見て、`IR_WALL_LEFT`・`IR_WALL_RIGHT`・`IR_WALL_FRONT`・`IR_CENTER_*` を決める（自律機は `robot_auto.h`、リモコン機は `robot_remote.h`）
 - [ ] アーム（F・R・L）と吸引ファン（Back）が前と同じように動くか
 - [ ] タイヤの直径と、左右のタイヤの間隔。1区画（180mm）進ませて、実際に進んだ距離を測る
 - [ ] SLA7073 の分割の設定（今は 1パルスで 0.9度 回るとして計算している）

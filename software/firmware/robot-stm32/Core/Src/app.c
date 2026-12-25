@@ -65,8 +65,9 @@ void app_init(void) {
 #endif
 #if LOG_ENABLE
 	printf("\r\nMySWEEP1 start (%s)\r\n", ROBOT_MODE == ROBOT_MODE_AUTO ? "auto" : EXPLORE_ENABLE ? "remote + explore" : "remote");
+	printf("robot settings: %s\r\n", ROBOT_BODY == ROBOT_BODY_AUTO ? "robot_auto.h" : "robot_remote.h");
 	if (arm_out_of_range() > 0) {
-		printf("WARN: arm angles out of servo range (%d). Check ARM_LOWER_ZERO / ARM_UPPER_ZERO in config.h\r\n", arm_out_of_range());
+		printf("WARN: arm angles out of servo range (%d). Check ARM_LOWER_ZERO / ARM_UPPER_ZERO in robot_*.h\r\n", arm_out_of_range());
 	}
 	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn,ball,ball_deg,ball_cm\r\n");
 #endif

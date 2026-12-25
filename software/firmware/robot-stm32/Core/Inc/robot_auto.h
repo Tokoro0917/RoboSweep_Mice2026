@@ -1,8 +1,10 @@
 /*
- * sensor_auto.h
+ * robot_auto.h
  *
- * 自律機の壁センサのしきい値（make flash-auto と make flash-explore で使われる）。config.h から読み込む。
- * 壁に近いほど値が大きい。この機体を実際に置いて、ログ（USART2）の ir_fr, ir_r, ir_l, ir_fl を見て決める。
+ * 自律機だけの設定（受信機が XIAO ESP32S3 の機体）。config.h から読み込む。
+ * make flash-auto / flash-explore / flash-remote-on-auto で使われる。
+ *
+ * 壁センサ: 壁に近いほど値が大きい。この機体を実際に置いて、ログ（USART2）の ir_fr, ir_r, ir_l, ir_fl を見て決める。
  *
  * 2026-12-24 に、受信機が XIAO ESP32S3 の機体で測った。横の値は、車軸が柱の中心の線から 13mm 前にあるとき
  * （横のセンサが壁の真ん中を見ているとき）の中央値。
@@ -12,9 +14,21 @@
  *   ir_fl   3557          61     （区画の中央）
  *   ir_fr   3401          113    （同上）
  */
-#ifndef INC_SENSOR_AUTO_H_
-#define INC_SENSOR_AUTO_H_
+#ifndef INC_ROBOT_AUTO_H_
+#define INC_ROBOT_AUTO_H_
 
+/* ---- 車輪の向き ---- */
+/* 前進のときの、向きのピンの値。前進で後ろに回る車輪は、0 と 1 を入れ替える */
+#define STEPPER_LEFT_DIR_FORWARD_HIGH   1   /* 左の車輪 */
+#define STEPPER_RIGHT_DIR_FORWARD_HIGH  1   /* 右の車輪。2026-12-24 に実機で確認 */
+
+/* ---- サーボの基準（合わせ方は docs/arm-tuning.md） ---- */
+#define ARM_LOWER_ZERO          700   /* φ = 0（腕が前に水平）のときのサーボ1 の角度。2026-12-24 に合わせた（真上 A1 = -200） */
+#define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1（確認済み） */
+#define ARM_UPPER_ZERO          (-1000)  /* ψ = 0（口が腕に直角）のときのサーボ2 の角度。同じ日（口が真上 A2 = -100） */
+#define ARM_UPPER_SIGN          1     /* 口が前・上へ回るとサーボ2 の角度が増えるなら 1（確認済み） */
+
+/* ---- 壁センサ ---- */
 /* 壁があるとみなす値。壁があるときとないときの、中間くらいにする */
 #define IR_WALL_LEFT            600     /* 左（ir_l） */
 #define IR_WALL_RIGHT           600     /* 右（ir_r） */
@@ -35,4 +49,4 @@
  * 区画の中央では前の壁だけで 3600 近くになり、手と見分けにくいので、スタートはリモコンの Back を使う */
 #define IR_HAND                 3800
 
-#endif /* INC_SENSOR_AUTO_H_ */
+#endif /* INC_ROBOT_AUTO_H_ */

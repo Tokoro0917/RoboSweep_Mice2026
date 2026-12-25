@@ -115,6 +115,7 @@ cd software\firmware\robot-stm32
 make          # ビルド
 make flash-auto     # 自律機に書き込む
 make flash-remote   # リモコン機に書き込む
+make flash-remote-on-auto   # 確認用: 自律機に、リモコンのプログラムを書き込む
 make clean    # build/ を消す
 make -C test CC=gcc   # PC でテスト（Mac / Linux では CC=gcc はなくてよい）
 ```
