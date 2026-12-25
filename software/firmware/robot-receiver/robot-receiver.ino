@@ -16,6 +16,7 @@
  *      STM32 に送る形: 0xB0, 見つけたか, 向き[deg], 距離[cm], 大きさ[画素], 番号, チェック（XOR）
  *    ボールを見つける計算は ball_detect.h（PC でテストできる）。
  *    C3 など、カメラのないボードでは HAS_CAMERA を 0 にする（1 と 2 だけ動く）。
+ *    PC につなぎ、同じフォルダの camera-viewer.html を Chrome で開くと、カメラの映像を見られる。
  *
  * ほかのチームの電波を取り違えないように、送ってきた相手の MAC アドレスを確かめる
  * （REMOTE_MAC、ROBOT_MACS）。
@@ -33,7 +34,9 @@
 
 // カメラを使うか。XIAO ESP32S3 Sense は 1、XIAO ESP32C3 は 0。
 // 1 のときは Arduino IDE で ボード「XIAO_ESP32S3」、PSRAM を有効（OPI PSRAM）にする。
+#ifndef HAS_CAMERA
 #define HAS_CAMERA 0
+#endif
 
 #if HAS_CAMERA
 #include "esp_camera.h"
@@ -261,8 +264,13 @@ const int CAM_SWAP_BYTES = 1;
 // 画像の向き。カメラは台の向き（ケーブルを腕の根元の側へ出す）で、画像が上下さかさま・左右反対になることがある。
 // ボールを機体の左に置いて、STM32 のログの向き（deg）が + にならなければ CAM_HMIRROR を変える。
 // 画像の上下がさかさまなら（床が上に写る）CAM_VFLIP を変える。上下は向きの計算には使わないが、合わせておく（要確認）
-const int CAM_VFLIP = 0;
+const int CAM_VFLIP = 1;   // 自律機（上基板の左前に付けた OV5640）で、1 で上下が合う
 const int CAM_HMIRROR = 0;
+// 色の写り方。2026-12-25 に OV5640 で 12 通り比べて、黄色いボールがいちばんはっきり写ったもの。
+// 自動の色合い（0）だと全体が青くなり、ボールの黄色が薄くなった。照明が変わったら camera-viewer.html で確かめる
+const int CAM_WB_MODE = 3;      // 色合い: 0 自動、1 晴れ、2 くもり、3 オフィス、4 家
+const int CAM_SATURATION = 4;   // 鮮やかさ（OV5640 は -4〜4）
+const int CAM_AE_LEVEL = -2;    // 明るさ（小さいほど暗い。明るいとボールが白く飛ぶ）
 
 uint8_t *cam_mask = nullptr;
 int32_t *cam_stack = nullptr;
@@ -304,10 +312,56 @@ bool camera_begin() {
   if (sensor) {
     sensor->set_vflip(sensor, CAM_VFLIP);
     sensor->set_hmirror(sensor, CAM_HMIRROR);
+    sensor->set_whitebal(sensor, 1);
+    sensor->set_wb_mode(sensor, CAM_WB_MODE);
+    sensor->set_saturation(sensor, CAM_SATURATION);
+    sensor->set_ae_level(sensor, CAM_AE_LEVEL);
   }
   cam_mask = (uint8_t *)ps_malloc(CAM_W * CAM_H);
   cam_stack = (int32_t *)ps_malloc(CAM_W * CAM_H * sizeof(int32_t));
   return cam_mask && cam_stack;
+}
+
+// ---- カメラの映像を PC に送る（camera-viewer.html） ----
+// PC から 'v' が届いてから CAM_VIEW_MS の間だけ、画像と結果を USB シリアルに送る（見ている間は 'v' が届き続ける）。
+// 1 枚の形: "CAMV", 下の cam_view_header_t, 画素（RGB565、カメラから届いたバイトの順番のまま）
+const uint32_t CAM_VIEW_MS = 1500;
+volatile uint32_t cam_view_until = 0;
+
+typedef struct __attribute__((packed)) {
+  uint16_t w, h;
+  uint8_t swap, found;
+  int8_t deg;
+  uint8_t cm;
+  int16_t x0, y0, bw, bh;                     // ボールを囲む四角 [画素]
+  uint8_t hue_min, hue_max, sat_min, val_min; // 黄色のしきい値
+  uint16_t hfov_x10;                          // 横の画角 [0.1deg]
+  uint16_t frame_ms;
+  uint32_t len;                               // 画素のバイト数
+  uint32_t sum;                               // 画素のバイトの合計（途中で欠けていないかの確認）
+} cam_view_header_t;
+static_assert(sizeof(cam_view_header_t) == 32, "camera-viewer.html の HEAD も合わせる");
+
+bool cam_viewing() {
+  return (int32_t)(cam_view_until - millis()) > 0;
+}
+
+void cam_view_send(const camera_fb_t *fb, const ball_blob_t *b) {
+  cam_view_header_t h = {};
+  h.w = fb->width; h.h = fb->height;
+  h.swap = CAM_SWAP_BYTES; h.found = ball_found; h.deg = ball_deg; h.cm = ball_cm;
+  h.x0 = b->x0; h.y0 = b->y0; h.bw = b->w; h.bh = b->h;
+  h.hue_min = BALL_HUE_MIN; h.hue_max = BALL_HUE_MAX; h.sat_min = BALL_SAT_MIN; h.val_min = BALL_VAL_MIN;
+  h.hfov_x10 = (uint16_t)(BALL_CAM_HFOV_DEG * 10.0f);
+  h.frame_ms = cam_frame_ms;
+  h.len = fb->len;
+  for (size_t i = 0; i < fb->len; i++) h.sum += fb->buf[i];
+  Serial.write((const uint8_t *)"CAMV", 4);
+  Serial.write((const uint8_t *)&h, sizeof(h));
+  for (size_t i = 0; i < fb->len && cam_viewing(); i += 1024) {   // PC が読まなくなったら途中でやめる
+    size_t n = fb->len - i;
+    Serial.write(fb->buf + i, n < 1024 ? n : 1024);
+  }
 }
 
 void camera_task(void *arg) {
@@ -334,6 +388,9 @@ void camera_task(void *arg) {
         ball_found = 0;
       }
       ball_new = true;
+      if (cam_viewing()) {
+        cam_view_send(fb, &b);
+      }
     }
     esp_camera_fb_return(fb);
     cam_frame_ms = millis() - t0;
@@ -360,6 +417,9 @@ void send_ball_to_stm32() {
 // セットアップ
 // ==========================================
 void setup() {
+#if HAS_CAMERA
+  Serial.setTxBufferSize(16384);   // 映像を速く送るため（初めの大きさは 256 バイト）。begin() の前に決める
+#endif
   Serial.begin(115200);   // USB シリアル（確認用）
   Serial1.begin(UART_BAUD, SERIAL_8N1, PIN_UART_RX, PIN_UART_TX);
 
@@ -427,6 +487,11 @@ void loop() {
   }
 
 #if HAS_CAMERA
+  // PC の camera-viewer.html からの「映像を送って」
+  while (Serial.available()) {
+    if (Serial.read() == 'v') cam_view_until = millis() + CAM_VIEW_MS;
+  }
+
   // ボールを探した結果（新しい結果が出るたびに送る）
   if (ball_new) {
     ball_new = false;
@@ -451,6 +516,9 @@ void loop() {
   }
 
   // 1 秒ごとに状態を USB シリアルに出す（確認用）
+#if HAS_CAMERA
+  if (cam_viewing()) last_log_ms = now;   // 映像を送っている間は、画像に文字が混ざらないように出さない
+#endif
   if (now - last_log_ms >= 1000) {
     Serial.printf("recv=%lu buttons=0x%02X pos_sent=%lu peer_recv=%lu rejected=%lu %s\n",
                   (unsigned long)recv_count, buttons,

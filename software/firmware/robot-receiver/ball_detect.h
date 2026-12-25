@@ -22,14 +22,20 @@
 #include <math.h>
 
 /* ---- 黄色のしきい値（実機の画像を見て調整する） ---- */
-#define BALL_HUE_MIN        35    /* 色相 [deg]。赤 0、黄 60、緑 120 */
+#define BALL_HUE_MIN        25    /* 色相 [deg]。赤 0、黄 60、緑 120 */
 #define BALL_HUE_MAX        75
-#define BALL_SAT_MIN        110   /* 彩度 0〜255。白い壁はこれより小さい */
+#define BALL_SAT_MIN        80    /* 彩度 0〜255。白い壁はこれより小さい */
 #define BALL_VAL_MIN        70    /* 明るさ 0〜255。黒い床はこれより小さい */
 #define BALL_MIN_PIXELS     12    /* これより小さい塊はゴミとして無視する */
 
-/* ---- カメラ（要確認：実機で 2 か所の距離にボールを置いて合わせる） ---- */
-#define BALL_CAM_HFOV_DEG   66.0f   /* 横の画角 [deg]。レンズで違う。要確認 */
+/*
+ * ---- カメラ（レンズで違う。カメラを替えたら測り直す） ----
+ * 2026-12-25 に、自律機の OV5640 で正面の 3 か所にボールを置いて合わせた（レンズからボールの中心まで）。
+ *   実際 18 / 36 / 54cm → 写った大きさ 48 / 27 / 19 画素 → 計算 約 18 / 35 / 54cm
+ * 書き込んだあとの確認: 36cm → 37cm、54cm → 58cm（1 画素で約 4cm 変わる）、前 36cm・左 18cm（計算では +26.6°）→ +26°
+ */
+#define BALL_CAM_HFOV_DEG   71.0f   /* 横の画角 [deg] */
+#define BALL_SIZE_EXTRA_PX  4.5f    /* 写った大きさが、計算より大きく出る分 [画素]。距離の計算で引く */
 #define BALL_DIAMETER_MM    70.0f
 
 typedef struct {
@@ -153,7 +159,11 @@ static inline float ball_distance_mm(const ball_blob_t *b, int width) {
 	if (size <= 0) {
 		return 0.0f;
 	}
-	return ball_focal_px(width) * BALL_DIAMETER_MM / (float)size;
+	float px = (float)size - BALL_SIZE_EXTRA_PX;
+	if (px < 1.0f) {
+		px = 1.0f;   /* とても小さい（遠い） */
+	}
+	return ball_focal_px(width) * BALL_DIAMETER_MM / px;
 }
 
 #endif /* BALL_DETECT_H_ */

@@ -124,7 +124,17 @@ int main(void) {
 	b = run(0);
 	float far_mm = ball_distance_mm(&b, W);
 	printf("    距離の目安: 大きく写ったボール %.0fmm、半分の大きさ %.0fmm\n", near_mm, far_mm);
-	expect("半分の大きさなら、距離はほぼ 2 倍", fabsf(far_mm / near_mm - 2.0f) < 0.2f);
+	expect("小さく写ったほうが遠い", far_mm > near_mm * 1.8f);
+
+	/* 実機で測った 3 か所（写った大きさ → レンズからボールの中心まで） */
+	static const struct { int px; float mm; } REAL[] = { { 48, 180 }, { 27, 360 }, { 19, 540 } };
+	for (int i = 0; i < 3; i++) {
+		ball_blob_t m = { 0 };
+		m.w = m.h = REAL[i].px;
+		float mm = ball_distance_mm(&m, W);
+		printf("    実際 %.0fmm → 計算 %.0fmm\n", REAL[i].mm, mm);
+		expect("実測の距離と 5% 以内で合う", fabsf(mm / REAL[i].mm - 1.0f) < 0.05f);
+	}
 
 	/* 2 個見えたら、大きい（近い）ほう */
 	scene();

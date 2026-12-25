@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カメラビューワ</title>
+<!--
+  robot-receiver.ino（HAS_CAMERA 1）のカメラの映像を、USB でつないで見る。Chrome か Edge で開く。
+  送られてくる形は robot-receiver.ino の cam_view_header_t。
+  camera-viewer.html#demo で開くと、機体がなくても作り物の映像で動きを見られる。
+-->
+<style>
+  :root { --bg:#f4f5f3; --fg:#1d211e; --sub:#5d665f; --line:#cfd5cf; --card:#fff; --accent:#1c6b4a; --warn:#a33a16; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161a17; --fg:#e8ece8; --sub:#9da89f; --line:#353d37; --card:#1f2521; --accent:#5cc394; --warn:#ff9a70; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:20px; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif; }
+  main { max-width:1060px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) 290px; gap:20px; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:14px; margin:0 0 8px; }
+  header { max-width:1060px; margin:0 auto 14px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  header h1 { margin-right:auto; }
+  button { font:inherit; padding:7px 16px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+  button.main { background:var(--accent); border-color:var(--accent); color:var(--bg); font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  canvas { width:100%; display:block; background:#000; border-radius:6px; }
+  .sides { display:flex; justify-content:space-between; color:var(--sub); font-size:13px; margin-top:6px; }
+  #status { margin:8px 0 0; min-height:1.6em; } #status.err { color:var(--warn); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; margin-bottom:14px; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; margin:0; } dt { color:var(--sub); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+  label { display:block; margin:4px 0; } label.r { display:grid; grid-template-columns:7.5em 1fr 2.4em; gap:8px; align-items:center; font-size:13px; }
+  input[type=range] { width:100%; accent-color:var(--accent); } output { text-align:right; font-variant-numeric:tabular-nums; }
+  .note { font-size:13px; color:var(--sub); margin:8px 0 0; }
+  @media (max-width:760px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>カメラビューワ</h1>
+  <button id="connect" class="main">つなぐ</button>
+  <button id="save" disabled>画像を保存</button>
+</header>
+<main>
+  <div>
+    <canvas id="view" width="960" height="720" aria-label="カメラの映像"></canvas>
+    <div class="sides"><span>◀ 左（向き ＋）</span><span>右（向き −）▶</span></div>
+    <p id="status" role="status">XIAO を USB でつなぎ、「つなぐ」を押してください。</p>
+  </div>
+  <div>
+    <section>
+      <h2>機体が出した結果</h2>
+      <dl><dt>ボール</dt><dd id="found">–</dd><dt>向き</dt><dd id="deg">–</dd><dt>距離</dt><dd id="cm">–</dd><dt>枠の大きさ</dt><dd id="size">–</dd><dt>映像の速さ</dt><dd id="fps">–</dd></dl>
+    </section>
+    <section>
+      <h2>重ねて表示</h2>
+      <label><input type="checkbox" id="grid" checked> 向きの目盛り</label>
+      <label><input type="checkbox" id="mask"> 黄色と判定した画素（水色）</label>
+    </section>
+    <section>
+      <h2>黄色の範囲を試す</h2>
+      <label class="r">色相 下限<input type="range" id="hmin" min="0" max="120"><output></output></label>
+      <label class="r">色相 上限<input type="range" id="hmax" min="0" max="120"><output></output></label>
+      <label class="r">彩度 下限<input type="range" id="smin" min="0" max="255"><output></output></label>
+      <label class="r">明るさ 下限<input type="range" id="vmin" min="0" max="255"><output></output></label>
+      <button id="reset">機体の値に戻す</button>
+      <p class="note">変わるのは、この画面の水色の表示だけです。決まったら ball_detect.h の BALL_HUE_MIN / BALL_HUE_MAX / BALL_SAT_MIN / BALL_VAL_MIN に書いて、書き込みます。</p>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const HEAD = 36;                       // "CAMV" 4 + cam_view_header_t 32
+const cv = $('view'), ctx = cv.getContext('2d');
+const small = document.createElement('canvas');
+let last = null, touched = false, times = [];
+
+/* ---- 受信: バイトの列から 1 枚ずつ取り出す ---- */
+class FrameParser {
+  constructor(onFrame) { this.buf = new Uint8Array(0); this.onFrame = onFrame; this.bad = 0; }
+  push(chunk) {
+    const b = new Uint8Array(this.buf.length + chunk.length);
+    b.set(this.buf); b.set(chunk, this.buf.length); this.buf = b;
+    for (;;) {
+      const i = this.find();
+      if (i < 0) { this.buf = this.buf.slice(Math.max(0, this.buf.length - 3)); return; }
+      if (i > 0) this.buf = this.buf.slice(i);
+      if (this.buf.length < HEAD) return;
+      const f = this.header();
+      if (!f) { this.bad++; this.buf = this.buf.slice(4); continue; }
+      if (this.buf.length < HEAD + f.len) return;
+      f.px = this.buf.slice(HEAD, HEAD + f.len);
+      let sum = 0; for (const v of f.px) sum = (sum + v) >>> 0;
+      if (sum !== f.sum) { this.bad++; this.buf = this.buf.slice(4); continue; }   // 欠けた画像は捨てる
+      this.buf = this.buf.slice(HEAD + f.len);
+      this.onFrame(f);
+    }
+  }
+  find() {
+    const b = this.buf;
+    for (let i = 0; i + 3 < b.length; i++) if (b[i] === 67 && b[i+1] === 65 && b[i+2] === 77 && b[i+3] === 86) return i;
+    return -1;
+  }
+  header() {
+    const d = new DataView(this.buf.buffer, this.buf.byteOffset + 4, HEAD - 4);
+    const f = { w:d.getUint16(0,true), h:d.getUint16(2,true), swap:d.getUint8(4), found:d.getUint8(5), deg:d.getInt8(6), cm:d.getUint8(7),
+      x0:d.getInt16(8,true), y0:d.getInt16(10,true), bw:d.getInt16(12,true), bh:d.getInt16(14,true),
+      hmin:d.getUint8(16), hmax:d.getUint8(17), smin:d.getUint8(18), vmin:d.getUint8(19),
+      hfov:d.getUint16(20,true) / 10, ms:d.getUint16(22,true), len:d.getUint32(24,true), sum:d.getUint32(28,true) };
+    return f.w > 0 && f.w <= 640 && f.h > 0 && f.h <= 480 && f.len === f.w * f.h * 2 ? f : null;
+  }
+}
+
+/* ball_detect.h の ball_is_yellow と同じ計算 */
+function isYellow(r, g, b, t) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (mx < t.vmin || mx === 0 || d * 255 < t.smin * mx || d === 0) return false;
+  let h = mx === r ? 60 * (g - b) / d : mx === g ? 120 + 60 * (b - r) / d : 240 + 60 * (r - g) / d;
+  h = Math.trunc(h); if (h < 0) h += 360;
+  return h >= t.hmin && h <= t.hmax;
+}
+
+function draw(f) {
+  const t = { hmin:+$('hmin').value, hmax:+$('hmax').value, smin:+$('smin').value, vmin:+$('vmin').value };
+  const mask = $('mask').checked;
+  small.width = f.w; small.height = f.h;
+  const sctx = small.getContext('2d'), im = sctx.createImageData(f.w, f.h);
+  for (let i = 0; i < f.w * f.h; i++) {
+    const a = f.px[2*i], c = f.px[2*i+1], v = f.swap ? (a << 8 | c) : (c << 8 | a);
+    let r = ((v >> 11) * 255 / 31) | 0, g = ((v >> 5 & 63) * 255 / 63) | 0, b = ((v & 31) * 255 / 31) | 0;
+    if (mask && isYellow(r, g, b, t)) { r = 0; g = 230; b = 255; }
+    im.data.set([r, g, b, 255], 4 * i);
+  }
+  sctx.putImageData(im, 0, 0);
+  cv.height = Math.round(cv.width * f.h / f.w);
+  const k = cv.width / f.w;
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(small, 0, 0, cv.width, cv.height);
+  if ($('grid').checked) {
+    const fp = (f.w / 2) / Math.tan(f.hfov / 2 * Math.PI / 180);
+    ctx.font = '18px system-ui'; ctx.textAlign = 'center';
+    for (const deg of [-30, -20, -10, 0, 10, 20, 30]) {
+      const x = ((f.w - 1) / 2 - fp * Math.tan(deg * Math.PI / 180) + .5) * k;
+      if (x < 0 || x > cv.width) continue;
+      ctx.strokeStyle = deg ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.9)'; ctx.lineWidth = deg ? 1 : 2;
+      ctx.beginPath(); ctx.moveTo(x, 28); ctx.lineTo(x, cv.height); ctx.stroke();
+      const s = (deg > 0 ? '+' : '') + deg + '°', tx = Math.min(cv.width - 24, Math.max(24, x));
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(s, tx, 20); ctx.fillStyle = '#fff'; ctx.fillText(s, tx, 20);
+    }
+  }
+  if (f.found) {
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 7; ctx.strokeRect(f.x0*k, f.y0*k, f.bw*k, f.bh*k);
+    ctx.strokeStyle = '#ff3ea5'; ctx.lineWidth = 4; ctx.strokeRect(f.x0*k, f.y0*k, f.bw*k, f.bh*k);
+  }
+}
+
+function show(f) {
+  last = f; $('save').disabled = false;
+  if (!touched) setSliders(f);
+  draw(f);
+  const now = performance.now(); times.push(now); times = times.filter(t => now - t < 2000);
+  $('found').textContent = f.found === 2 ? '端で切れている' : f.found ? '見えた' : '見えない';
+  $('deg').textContent = f.found ? (f.deg > 0 ? '+' : '') + f.deg + '°' : '–';
+  $('cm').textContent = f.found ? f.cm + ' cm' : '–';
+  $('size').textContent = f.found ? f.bw + ' × ' + f.bh + ' 画素' : '–';
+  $('fps').textContent = times.length > 1 ? ((times.length - 1) * 1000 / (now - times[0])).toFixed(1) + ' 枚/秒' : '–';
+}
+function setSliders(f) { for (const k of ['hmin','hmax','smin','vmin']) { $(k).value = f[k]; $(k).nextElementSibling.textContent = $(k).value; } }
+for (const k of ['hmin','hmax','smin','vmin']) $(k).oninput = e => { touched = true; e.target.nextElementSibling.textContent = e.target.value; $('mask').checked = true; if (last) draw(last); };
+$('mask').onchange = $('grid').onchange = () => { if (last) draw(last); };
+$('reset').onclick = () => { touched = false; if (last) { setSliders(last); draw(last); } };
+$('save').onclick = () => { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = 'camera-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.png'; a.click(); };
+function status(s, err) { $('status').textContent = s; $('status').className = err ? 'err' : ''; }
+
+/* ---- USB シリアル ---- */
+let port = null, reader = null, ask = 0, watch = 0;
+async function connect() {
+  if (port) { if (reader) await reader.cancel().catch(() => {}); return; }
+  try { port = await navigator.serial.requestPort(); }
+  catch (e) { status('つなぐ機器が選ばれませんでした。「USB JTAG/serial debug unit」を選んでください。', true); return; }
+  let writer = null, why = '切りました。';
+  try {
+    await port.open({ baudRate: 115200, bufferSize: 65536 });
+    $('connect').textContent = '切る'; status('映像を待っています…'); times = [];
+    writer = port.writable.getWriter(); let got = 0; const t0 = performance.now();
+    const req = () => writer.write(new Uint8Array([118])).catch(() => {});   // 'v' を送り続けている間、映像が届く
+    req(); ask = setInterval(req, 500);
+    const parser = new FrameParser(f => { got = performance.now(); show(f); status(parser.bad ? '受信中（欠けて捨てた画像 ' + parser.bad + ' 枚）' : '受信中'); });
+    watch = setInterval(() => { if (performance.now() - Math.max(got, t0) > 4000) status('映像が届きません。ST-LINK ではなく XIAO を選んだか、映像に対応した robot-receiver.ino（HAS_CAMERA 1）を書き込んだか、カメラがつながっているかを確かめてください。', true); }, 1000);
+    reader = port.readable.getReader();
+    for (;;) { const { value, done } = await reader.read(); if (done) break; parser.push(value); }
+  } catch (e) { why = '切れました（' + e.message + '）。Arduino IDE のシリアルモニタなど、同じ機器を使っているものを閉じて、つなぎ直してください。'; }
+  clearInterval(ask); clearInterval(watch);
+  try { if (reader) reader.releaseLock(); if (writer) writer.releaseLock(); await port.close(); } catch (e) {}
+  port = reader = null; $('connect').textContent = 'つなぐ'; status(why, why !== '切りました。');
+}
+$('connect').onclick = connect;
+if (!('serial' in navigator)) { $('connect').disabled = true; status('このブラウザでは使えません。パソコンの Chrome か Edge で開いてください。', true); }
+
+/* ---- 作り物の映像（#demo）。本物と同じ形にして、同じ受信の処理に通す ---- */
+function demoFrame(n) {
+  const w = 160, h = 120, len = w*h*2, u = new Uint8Array(HEAD + len), d = new DataView(u.buffer), bx = 50 + 10 * Math.sin(n / 10), by = 75, R = 16;
+  u.set([67,65,77,86]); let sum = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let c = y < 25 ? [120,120,125] : y < 32 ? [200,40,35] : y < 62 ? [225,225,220] : [28,28,30];
+    if ((x-bx)**2 + (y-by)**2 < R*R) c = [240,205,30];
+    const v = (c[0]>>3)<<11 | (c[1]>>2)<<5 | c[2]>>3, i = HEAD + 2*(y*w+x);
+    u[i] = v >> 8; u[i+1] = v & 255; sum += u[i] + u[i+1];
+  }
+  const fp = 80 / Math.tan(33*Math.PI/180), H = 4, x0 = Math.ceil(bx-R);
+  d.setUint16(H,w,true); d.setUint16(H+2,h,true); u.set([1,1],H+4); d.setInt8(H+6,Math.round(-Math.atan((bx-79.5)/fp)*180/Math.PI)); u[H+7] = Math.round(fp*7/(2*R));
+  [x0,by-R,2*R,2*R].forEach((v,i) => d.setInt16(H+8+2*i,v,true)); u.set([35,75,110,70],H+16);
+  d.setUint16(H+20,660,true); d.setUint16(H+22,49,true); d.setUint32(H+24,len,true); d.setUint32(H+28,sum,true);
+  return u;
+}
+if (location.hash === '#demo') {
+  const p = new FrameParser(show); let n = 0;
+  const feed = () => { const u = demoFrame(n++), g = new TextEncoder().encode('camera fps=20\nCAMVxx'); p.push(g); p.push(u.slice(0, 7001)); p.push(u.slice(7001)); };
+  feed(); const broken = demoFrame(0); broken[500] ^= 255; p.push(broken); feed();
+  document.body.dataset.test = 'frames=' + n + ' bad=' + p.bad;
+  status('デモの映像です（機体の映像ではありません）。'); setInterval(feed, 50);
+}
+</script>
+</body>
+</html>

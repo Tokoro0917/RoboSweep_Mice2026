@@ -138,12 +138,13 @@ make -C software/firmware/robot-stm32/test
 make -C software/firmware/robot-receiver/test
 ```
 
+- **カメラの映像を見る**: XIAO を USB でつなぎ、[`robot-receiver/camera-viewer.html`](robot-receiver/camera-viewer.html) をパソコンの Chrome か Edge で開いて「つなぐ」を押します（`USB JTAG/serial debug unit` を選ぶ）。見つけたボールの枠・向き・距離と、黄色と判定した画素が重なって出ます。黄色のしきい値も画面で試せます。Arduino IDE のシリアルモニタは閉じておきます。
 - STM32 のログ（115200bps）の最後の 3 列が、カメラの結果（見えたか、向き [deg]、距離 [cm]）です。
 - **実機で合わせること**
   1. ボールが見えるのに `ball=0` のままなら、`CAM_SWAP_BYTES` を 0 にしてみる（画像のバイトの順番）。
   2. **向きの符号**: 見回す姿勢（`scan`）で、ボールを機体の**左**前に置き、STM32 のログの向き（deg）が **+** になるか見る。− になるときは `robot-receiver.ino` の `CAM_HMIRROR` を変える（カメラの付け方で画像が左右反対になる）。床が画像の上に写るときは `CAM_VFLIP` も変える。
-  3. **前後の位置**: 見回す姿勢で、車軸からカメラのレンズまでの前後の長さを測り、`config.h` の `AUTO_CAM_AHEAD_MM` にする（CAD では約 46mm）。
-  4. ボールを 1 区画先（約 18cm）と 2 区画先（約 36cm）に置き、USB シリアルの `cm=` が合うように `ball_detect.h` の `BALL_CAM_HFOV_DEG`（横の画角）を変える。
+  3. **カメラの位置**: 車軸の真ん中からカメラのレンズまで、前へ何 mm・左へ何 mm かを測り、`robot_auto.h` の `AUTO_CAM_AHEAD_MM` と `AUTO_CAM_LEFT_MM` にする（右にあるときは負の値）。
+  4. レンズからボールの中心まで 18cm・36cm・54cm に置き、ビューワの距離（USB シリアルの `cm=`）が合うように `ball_detect.h` の `BALL_CAM_HFOV_DEG`（横の画角）と `BALL_SIZE_EXTRA_PX`（写った大きさから引く画素）を変える。近いところは合うのに遠いほど近めに出るときは、両方を変える。
   5. 照明を変えても、壁（白・赤）や床（黒）に反応しないか見る。反応するときは `BALL_HUE_*`・`BALL_SAT_MIN`・`BALL_VAL_MIN` を変える。
 - USB シリアルに 1 秒ごとに、1 秒の枚数（`fps=`）と 1 枚にかかった時間（`frame_ms=`）が出ます。
 - arduino-esp32 4.0.0 で、XIAO_ESP32S3（`HAS_CAMERA 1`、PSRAM: OPI）と XIAO_ESP32C3（`HAS_CAMERA 0`）のビルドが通ることを確かめました（実機での動作はまだ）。
