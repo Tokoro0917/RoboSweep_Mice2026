@@ -71,7 +71,7 @@ test_auto_catch: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/
 
 # 練習（make flash-catch）: ボールをつかんで、持ったまま止まる
 test_auto_practice: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_BALL_X=3 -DPRACTICE_BALL_Y=5 $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_BALL_X=3 -DPRACTICE_BALL_Y=5 -DTEST_BALL_OFF=30 $(AUTO_SRCS) -lm -o $@
 
 test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@

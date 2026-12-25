@@ -270,6 +270,19 @@
  * 機体の前の端は車軸から 65mm なので、ボール（後ろの端が車軸から約 76mm）とは約 11mm あく。
  */
 #define AUTO_APPROACH_MM        69.0f   /* 2026-12-25: 66 では実機で約 3mm 手前だった */
+/* ボールは区画の真ん中からずれていることが多いので、隣の区画で止まってカメラで位置を測り、
+ * 吸い口の正面に来るように回って、測った距離だけ進む。0 なら、いつも AUTO_APPROACH_MM だけまっすぐ進む */
+#define AUTO_AIM                1
+#define AUTO_AIM_OK_DEG         2.0f    /* 向きのずれがこれより小さければ、回らずに進む */
+#define AUTO_AIM_TRIES          3       /* 測って回るのをくり返す回数の上限 */
+#define AUTO_AIM_SEARCH_DEG     20.0f   /* 見えないとき、右・左へこれだけ向いて探す（カメラが左前にあるので、手前の右にあるボールは画面から外れる） */
+#define AUTO_AIM_MAX_DEG        30.0f   /* 回る角度の上限（合計） */
+#define AUTO_AIM_MIN_MM         30.0f   /* 進む距離の下限と上限 */
+#define AUTO_AIM_MAX_MM         115.0f
+/* ボールまでの距離の計算。robot-receiver/ball_detect.h の画角（71°）と BALL_SIZE_EXTRA_PX に合わせる */
+#define CAM_FOCAL_PX            112.2f
+#define CAM_SIZE_EXTRA_PX       4.5f
+#define BALL_RADIUS_MM          35.0f
 /* ボールの引き込み: ファンを回したまま少し前へ進み、左右に揺らして、ボールを吸い口の真ん中に寄せる。
  * 吸い口は車軸から約 114mm 前なので、6° で左右に約 12mm 動く */
 #define AUTO_PULL_MM            8.0f

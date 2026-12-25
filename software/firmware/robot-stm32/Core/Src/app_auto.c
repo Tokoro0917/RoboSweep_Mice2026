@@ -37,9 +37,11 @@ typedef enum {
 	ST_PULL,        /* 少し前へ進み、左右に揺らして、ボールを吸い口に寄せている */
 	ST_LIFT,        /* 持ち上げている */
 	ST_BACK,        /* 区画の中央へ戻っている */
-	ST_CONFIRM_ARM, /* 見回しで見つけたボール: 近づく前に、腕を上げて前の区画を見る */
+	ST_UNAIM,       /* ボールの方へ回った分を、元の向きに戻している */
+	ST_CONFIRM_ARM, /* 近づく前に、腕を上げて前の区画のボールを見る（位置を測る） */
 	ST_CONFIRM_UP,
 	ST_CONFIRM_LOOK,
+	ST_AIM_TURN,    /* 測った位置を見て、ボールの方へ回っている */
 	ST_CONFIRM_DONE,
 	ST_CHECK_ARM,   /* つかめたかを見るために、ボールを持ったまま腕を上げている */
 	ST_CHECK_LOOK,  /* 前の区画にボールが残っていないか、カメラで見ている */
@@ -100,6 +102,13 @@ static uint32_t last_send;
 static link_peer_t last_sent;
 static int gate_seen;
 static float move_from;       /* 1 区画進み始めたときの motion_distance() */
+static float aim_angle0;      /* 測り始めたときの motion_angle()（区画の向き） */
+static float aim_mm;          /* ボールの方へ進む距離 */
+static int aim_seen;          /* ボールの位置を 1 回でも測れた */
+static int aim_tries;
+static int aim_search;        /* 見えないときに探した向きの数 */
+static float aim_fwd, aim_left;   /* 車軸から見たボールの位置の合計（aim_n で割ると平均） */
+static int aim_n;
 static int pull_step;         /* ST_PULL の何番目の動きか */
 static float pull_angle0;     /* 揺らし始めたときの motion_angle() */
 static int side_read;         /* 入っていく区画の横の壁を読んだ */
@@ -243,6 +252,7 @@ static void send_self(uint32_t now) {
 }
 
 static void start_state(state_t s);
+static void aim_reset(void);
 
 /* 向き d を向いてから next を始める。もう向いていればすぐ始める */
 static void face(dir_t d, state_t next) {
@@ -287,7 +297,10 @@ static void start_state(state_t s) {
 		break;
 	}
 	case ST_APPROACH:
-		motion_straight(AUTO_APPROACH_MM, AUTO_SPEED, 0, AUTO_ACCEL, 0);
+		if (!AUTO_AIM && !ball_by_camera[ball_index]) {
+			aim_reset();   /* 測らないとき */
+		}
+		motion_straight(aim_mm, AUTO_SPEED, 0, AUTO_ACCEL, 0);
 		break;
 	case ST_THROW:
 		arm_throw();
@@ -308,6 +321,60 @@ static void start_state(state_t s) {
 static int front_ball_seen(const link_ball_t *b) {
 	float left = AUTO_CAM_LEFT_MM + (float)b->cm * 10.0f * sinf((float)b->deg * 3.14159265f / 180.0f);
 	return b->found && b->cm < AUTO_CATCH_CHECK_CM && fabsf(left) <= AUTO_CATCH_CHECK_SIDE_MM;
+}
+
+/* 見えたボールの、車軸の真ん中からの位置 [mm]（前が +、左が +）。写った大きさから計算する */
+static void ball_position(const link_ball_t *b, float *fwd, float *left) {
+	float px = (float)b->size - CAM_SIZE_EXTRA_PX;
+	if (px < 1.0f) {
+		px = 1.0f;
+	}
+	float z = CAM_FOCAL_PX * 2.0f * BALL_RADIUS_MM / px;
+	z = sqrtf(z * z + BALL_RADIUS_MM * BALL_RADIUS_MM);   /* 近いボールは、中心より手前の縁が見えて大きく写る */
+	*fwd = AUTO_CAM_AHEAD_MM + z;
+	*left = AUTO_CAM_LEFT_MM + z * tanf((float)b->deg * 3.14159265f / 180.0f);
+}
+
+/* つかむ前に、いつもの距離・今の向きに戻しておく */
+static void aim_reset(void) {
+	aim_mm = AUTO_APPROACH_MM;
+	aim_angle0 = motion_angle();
+	aim_seen = 0;
+	aim_tries = 0;
+	aim_search = 0;
+}
+
+static float limit(float v, float lo, float hi) {
+	return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/*
+ * 測った位置の平均から、進む距離 aim_mm を決める。回る必要があれば回り始めて 1 を返す。
+ * 吸い口は車軸から CELL_MM - AUTO_APPROACH_MM 前にある。
+ */
+static int aim_solve(void) {
+	float fwd = aim_fwd / (float)aim_n, left = aim_left / (float)aim_n;
+	float turned = motion_angle() - aim_angle0;
+	float target = limit(turned + atan2f(left, fwd) * 180.0f / 3.14159265f, -AUTO_AIM_MAX_DEG, AUTO_AIM_MAX_DEG);
+	float turn = target - turned;
+	aim_mm = limit(sqrtf(fwd * fwd + left * left) - (CELL_MM - AUTO_APPROACH_MM), AUTO_AIM_MIN_MM, AUTO_AIM_MAX_MM);
+	aim_seen = 1;
+	if (fabsf(turn) < AUTO_AIM_OK_DEG || aim_tries >= AUTO_AIM_TRIES) {
+		return 0;
+	}
+	aim_tries++;
+	motion_turn(turn, AUTO_PULL_TURN_SPEED, AUTO_TURN_ACCEL);
+	return 1;
+}
+
+/* ボールが見えないとき: 右 → 左 → 元の向き の順に向いて探す。次の向きへ回り始めたら 1 を返す */
+static int aim_search_next(void) {
+	static const float dirs[] = { -AUTO_AIM_SEARCH_DEG, AUTO_AIM_SEARCH_DEG, 0.0f };
+	if (aim_seen || aim_search >= (int)(sizeof(dirs) / sizeof(dirs[0]))) {
+		return 0;
+	}
+	motion_turn(dirs[aim_search++] - (motion_angle() - aim_angle0), AUTO_PULL_TURN_SPEED, AUTO_TURN_ACCEL);
+	return 1;
 }
 
 /* つかめた: 投げる場所へ向かう */
@@ -497,7 +564,7 @@ static void plan_goal(void) {
 		cell_t n = maze_neighbor(pos, (dir_t)d);
 		if (n.x == b.x && n.y == b.y) {
 			/* 隣に着いた。ボールの方を向いてつかみに行く（見回しで見つけたボールは、先に見て確かめる） */
-			face((dir_t)d, (AUTO_FOUND_CONFIRM && ball_by_camera[ball_index]) ? ST_CONFIRM_ARM : ST_APPROACH);
+			face((dir_t)d, (AUTO_AIM || (AUTO_FOUND_CONFIRM && ball_by_camera[ball_index])) ? ST_CONFIRM_ARM : ST_APPROACH);
 		} else {
 			face((dir_t)d, ST_MOVE);
 		}
@@ -691,12 +758,19 @@ void auto_loop(void) {
 
 	case ST_LIFT:
 		if (!arm_is_busy()) {
-			motion_straight(-(AUTO_APPROACH_MM + AUTO_PULL_MM), AUTO_SPEED, 0, AUTO_ACCEL, 0);
+			motion_straight(-(aim_mm + AUTO_PULL_MM), AUTO_SPEED, 0, AUTO_ACCEL, 0);
 			state = ST_BACK;
 		}
 		break;
 
 	case ST_BACK:
+		if (!motion_is_busy()) {
+			motion_turn(aim_angle0 - motion_angle(), AUTO_PULL_TURN_SPEED, AUTO_TURN_ACCEL);
+			state = ST_UNAIM;
+		}
+		break;
+
+	case ST_UNAIM:
 		if (!motion_is_busy()) {
 #if AUTO_CATCH_CHECK
 			if (arm_look()) {
@@ -716,7 +790,9 @@ void auto_loop(void) {
 
 	case ST_CONFIRM_UP:
 		if (!arm_is_busy()) {
-			catch_missed = 0;   /* ここでは「前の区画にボールが見えた」の意味で使う */
+			aim_reset();
+			aim_fwd = aim_left = 0.0f;
+			aim_n = 0;
 			t0 = now;
 			state = ST_CONFIRM_LOOK;
 		}
@@ -729,18 +805,37 @@ void auto_loop(void) {
 			break;
 		}
 		if (got && front_ball_seen(&b)) {
-			catch_missed = 1;
+			float fwd, left;
+			ball_position(&b, &fwd, &left);
+			aim_fwd += fwd;
+			aim_left += left;
+			aim_n++;
 		}
-		if (now - t0 >= AUTO_SCAN_SETTLE_MS + AUTO_CATCH_CHECK_MS && arm_home()) {
-			state = ST_CONFIRM_DONE;
+		if (now - t0 >= AUTO_SCAN_SETTLE_MS + AUTO_CATCH_CHECK_MS) {
+			if (AUTO_AIM && (aim_n > 0 ? aim_solve() : aim_search_next())) {
+				state = ST_AIM_TURN;
+			} else if (arm_home()) {
+				aim_seen |= aim_n > 0;
+				state = ST_CONFIRM_DONE;
+			}
 		}
 		break;
 	}
 
+	case ST_AIM_TURN:
+		if (!motion_is_busy()) {
+			aim_fwd = aim_left = 0.0f;   /* 回ったあとの位置を、もう一度測る */
+			aim_n = 0;
+			t0 = now;
+			state = ST_CONFIRM_LOOK;
+		}
+		break;
+
 	case ST_CONFIRM_DONE:
 		if (!arm_is_busy()) {
-			if (catch_missed) {
-				start_state(ST_APPROACH);   /* ボールがある。つかみに行く */
+			if (aim_seen || !ball_by_camera[ball_index]) {
+				/* ボールがある。つかみに行く（置いてあるはずのボールが見えないときは、いつもの距離だけまっすぐ進む） */
+				start_state(ST_APPROACH);
 			} else {
 				found_rejected++;
 				ball_done[ball_index] = 1;   /* 見間違い。あきらめる */
@@ -902,7 +997,8 @@ typedef struct {
 	int8_t state, x, y, dir;
 	int16_t ir_fl, ir_fr;
 	int8_t ball, deg;
-	uint8_t cm;
+	uint8_t cm, size;
+	int16_t aim_mm, aim_deg10;   /* 進む距離と、ボールの方へ回った角度 [0.1deg] */
 } practice_record_t;
 #define PRACTICE_RECORD_COUNT 300
 #define PRACTICE_REPORT_MS    10000
@@ -932,16 +1028,19 @@ static void practice_record(uint32_t now) {
 	r->ball = got ? (int8_t)b.found : -1;
 	r->deg = b.deg;
 	r->cm = b.cm;
+	r->size = b.size;
+	r->aim_mm = (int16_t)aim_mm;
+	r->aim_deg10 = (int16_t)((motion_angle() - aim_angle0) * 10.0f);
 }
 
 static void practice_report(void) {
 	printf("practice ball=(%d,%d) state=%d retry=%d given_up=%d\r\n", BALLS[0][0], BALLS[0][1],
 			(int)state, catch_retries, catch_given_up);
-	printf("prec,ms,state,x,y,dir,fl,fr,ball,deg,cm\r\n");
+	printf("prec,ms,state,x,y,dir,fl,fr,ball,deg,cm,size,aim_mm,aim_deg10\r\n");
 	for (int i = 0; i < practice_n; i++) {
 		const practice_record_t *r = &practice_log[i];
-		printf("prec,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%u\r\n", (unsigned long)r->ms, r->state, r->x, r->y, r->dir,
-				r->ir_fl, r->ir_fr, r->ball, r->deg, r->cm);
+		printf("prec,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d\r\n", (unsigned long)r->ms, r->state, r->x, r->y, r->dir,
+				r->ir_fl, r->ir_fr, r->ball, r->deg, r->cm, r->size, r->aim_mm, r->aim_deg10);
 	}
 	printf("practice end n=%d\r\n", practice_n);
 }
