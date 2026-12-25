@@ -86,7 +86,7 @@ static const step_t SEQ_LOOK[] = {
 	{ ACT_END, 0, 0, 0 },
 };
 
-/* 見回す: ファンを止め、腕を上げて吸着ユニットを後ろへ倒す（サーボ1 に付けたカメラが前を向く） */
+/* 見回す: ファンを止め、腕を上げて吸着ユニットを後ろへ倒す（腕がカメラの前をふさがない） */
 static const step_t SEQ_SCAN[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
 	{ ACT_FAN, 0, 0, 0 },

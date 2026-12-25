@@ -135,7 +135,8 @@ int link_ball(link_ball_t *out) {
 		px = hist_x[h]; py = hist_y[h]; pdeg = hist_deg[h];
 	}
 	double a = pdeg * M_PI / 180.0;
-	double camx = px + AUTO_CAM_AHEAD_MM * cos(a), camy = py + AUTO_CAM_AHEAD_MM * sin(a);
+	double camx = px + AUTO_CAM_AHEAD_MM * cos(a) - AUTO_CAM_LEFT_MM * sin(a);
+	double camy = py + AUTO_CAM_AHEAD_MM * sin(a) + AUTO_CAM_LEFT_MM * cos(a);
 	int best = -1; double bd = 1e9, bdeg = 0;
 	for (int i = 0; i < extra_n + AUTO_BALL_COUNT; i++) {
 		int bxc, byc;

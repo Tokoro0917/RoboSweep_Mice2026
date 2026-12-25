@@ -277,9 +277,13 @@ static void start_state(state_t s) {
 	state = s;
 }
 
-/* 前の区画のボール（つかむ位置のボール）が見えたか。見回す姿勢で、正面の近くに AUTO_CATCH_CHECK_CM より近く */
+/*
+ * 前の区画のボール（つかむ位置のボール）が見えたか。AUTO_CATCH_CHECK_CM より近く、
+ * 機体の中心の線から左右に AUTO_CATCH_CHECK_SIDE_MM 以内（カメラは中心から AUTO_CAM_LEFT_MM 左にある）
+ */
 static int front_ball_seen(const link_ball_t *b) {
-	return b->found && b->cm < AUTO_CATCH_CHECK_CM && b->deg <= AUTO_CATCH_CHECK_DEG && b->deg >= -AUTO_CATCH_CHECK_DEG;
+	float left = AUTO_CAM_LEFT_MM + (float)b->cm * 10.0f * sinf((float)b->deg * 3.14159265f / 180.0f);
+	return b->found && b->cm < AUTO_CATCH_CHECK_CM && fabsf(left) <= AUTO_CATCH_CHECK_SIDE_MM;
 }
 
 /* つかめた: 投げる場所へ向かう */
@@ -309,15 +313,16 @@ static void scan_turn(int deg) {
 
 /*
  * カメラで見えたボール（向き deg [deg、左が +]、カメラからの距離 cm）を、ねらうボールに足す。
- * 区画の中央にいて heading からさらに scan_off 左を向き、カメラは車軸から AUTO_CAM_AHEAD_MM 前にあるとして、区画を求める。
+ * 区画の中央にいて heading からさらに scan_off 左を向き、カメラは車軸の真ん中から AUTO_CAM_AHEAD_MM 前・
+ * AUTO_CAM_LEFT_MM 左にあるとして、区画を求める。
  * 相手陣地と分かっている区画・自分の区画・もう入っている区画・もう 1 台が取りに行くボールの区画には足さない。
  */
 static void add_found_ball(int deg, int cm) {
 	float a0 = ((float)heading * 90.0f + (float)scan_off) * 3.14159265f / 180.0f;
 	float a1 = ((float)heading * 90.0f + (float)scan_off + (float)deg) * 3.14159265f / 180.0f;
 	float d = (float)cm * 10.0f;
-	float x = ((float)pos.x + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * cosf(a0) + d * cosf(a1);
-	float y = ((float)pos.y + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * sinf(a0) + d * sinf(a1);
+	float x = ((float)pos.x + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * cosf(a0) - AUTO_CAM_LEFT_MM * sinf(a0) + d * cosf(a1);
+	float y = ((float)pos.y + 0.5f) * CELL_MM + AUTO_CAM_AHEAD_MM * sinf(a0) + AUTO_CAM_LEFT_MM * cosf(a0) + d * sinf(a1);
 	cell_t c = { (int8_t)floorf(x / CELL_MM), (int8_t)floorf(y / CELL_MM) };
 	if (!maze_in_field(c.x, c.y) || maze_is_opponent(c) || same(c, pos)) {
 		return;
