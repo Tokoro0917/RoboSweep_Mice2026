@@ -7,6 +7,7 @@
 #   make flash-remote   … リモコン機に書き込む
 #   make flash-explore  … 練習用。自律機に、迷路を探索するプログラムを書き込む
 #   make flash-remote-on-auto … 確認用。自律機に、リモコンのプログラムを書き込む
+#   make flash-catch BALL_X=3 BALL_Y=5 … 練習用。自律機に、指定した区画のボールをつかみに行くプログラムを書き込む
 #   make auto / remote / explore / remote-on-auto … ビルドだけ（build/auto/ などにできる）
 #   何も付けない make / make flash は、config.h の ROBOT_MODE のとおり
 # 必要なもの: arm-none-eabi-gcc（Ubuntu: apt install gcc-arm-none-eabi libnewlib-arm-none-eabi）
@@ -28,8 +29,14 @@ ROBOT_DEFS = -DROBOT_MODE=0 -DEXPLORE_ENABLE=1
 else ifeq ($(ROBOT),remote-on-auto)
 BUILD   = build/remote-on-auto
 ROBOT_DEFS = -DROBOT_MODE=0 -DEXPLORE_ENABLE=0 -DROBOT_BODY=1
+else ifeq ($(ROBOT),catch)
+# ボールの区画。区画ごとにフォルダを分ける（値を変えたのに、前のものが書き込まれないように）
+BALL_X ?= 2
+BALL_Y ?= 2
+BUILD   = build/catch-$(BALL_X)-$(BALL_Y)
+ROBOT_DEFS = -DROBOT_MODE=1 -DEXPLORE_ENABLE=0 -DAUTO_PRACTICE=1 -DPRACTICE_BALL_X=$(BALL_X) -DPRACTICE_BALL_Y=$(BALL_Y)
 else
-$(error ROBOT は auto / remote / explore / remote-on-auto のどれか)
+$(error ROBOT は auto / remote / explore / remote-on-auto / catch のどれか)
 endif
 PREFIX  = arm-none-eabi-
 CC      = $(PREFIX)gcc
@@ -71,13 +78,13 @@ $(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
 	$(OBJCOPY) -O binary $< $@
 
 # 機体ごとのビルドと書き込み
-auto remote explore remote-on-auto:
+auto remote explore remote-on-auto catch:
 	$(MAKE) ROBOT=$@ all
-flash-auto flash-remote flash-explore flash-remote-on-auto:
+flash-auto flash-remote flash-explore flash-remote-on-auto flash-catch:
 	$(MAKE) ROBOT=$(patsubst flash-%,%,$@) flash
 
 clean:
 	$(call RMDIR,$(BUILD))
 
 -include $(OBJS:.o=.d)
-.PHONY: all clean auto remote explore remote-on-auto flash-auto flash-remote flash-explore flash-remote-on-auto
+.PHONY: all clean auto remote explore remote-on-auto catch flash-auto flash-remote flash-explore flash-remote-on-auto flash-catch

@@ -26,6 +26,12 @@
 #define EXPLORE_ENABLE          0
 #endif
 
+/* 1 = 自律走行の練習（make flash-catch）。リモコンの Back で出発し、ボール 1 個をつかんだら、持ったまま止まる。
+ * どのボタンでも止まる。試合では必ず 0 にする */
+#ifndef AUTO_PRACTICE
+#define AUTO_PRACTICE           0
+#endif
+
 /* どの機体に書き込むか。機体ごとに違う値を、robot_auto.h / robot_remote.h から読み込む。
  * 指定しなければ、自律と探索は自律機、リモコンはリモコン機。
  * 自律機をリモコンで動かすとき（make flash-remote-on-auto）は、外から ROBOT_BODY_AUTO に決める */
@@ -195,10 +201,23 @@
 #endif
 
 /* 自分の陣地のボールの区画（要設定）。どの機体もボールの区画は通らない（ボールを押さないため） */
+#if AUTO_PRACTICE
+#ifndef PRACTICE_BALL_X   /* make flash-catch BALL_X=3 BALL_Y=5 のように外から決める */
+#define PRACTICE_BALL_X         2
+#define PRACTICE_BALL_Y         2
+#endif
+#define AUTO_BALL_COUNT         1
+#define AUTO_BALLS              { { PRACTICE_BALL_X, PRACTICE_BALL_Y } }
+#else
 #define AUTO_BALL_COUNT         2
 #define AUTO_BALLS              { { 2, 5 }, { 5, 2 } }
+#endif
 /* 2 台のとき、それぞれのボールを取る機体の番号（AUTO_BALLS と同じ順）。1 台のときは全部取る */
+#if AUTO_PRACTICE
+#define AUTO_BALL_OWNER         { 0 }
+#else
 #define AUTO_BALL_OWNER         { 1, 0 }
+#endif
 
 /* 投げたあとに見回す（カメラで、相手が投げ込んだボールなどを探す） */
 #define AUTO_SCAN_ENABLE        1
@@ -231,17 +250,34 @@
 #define AUTO_GATE_OPEN_MS       300
 
 /* 区画を走る速さ */
+#if AUTO_PRACTICE   /* 練習では、実機で確かめた探索と同じ速さにする */
+#define AUTO_SPEED              EXPLORE_SPEED
+#define AUTO_ACCEL              EXPLORE_ACCEL
+#define AUTO_TURN_SPEED         EXPLORE_TURN_SPEED
+#define AUTO_TURN_ACCEL         EXPLORE_TURN_ACCEL
+#define AUTO_SETTLE_MS          EXPLORE_SETTLE_MS
+#else
 #define AUTO_SPEED              300.0f  /* mm/s */
 #define AUTO_ACCEL              1000.0f /* mm/s^2 */
 #define AUTO_TURN_SPEED         270.0f  /* deg/s */
 #define AUTO_TURN_ACCEL         1500.0f /* deg/s^2 */
+#define AUTO_SETTLE_MS          30      /* 止まってからセンサの値が落ち着くのを待つ時間 */
+#endif
 
 /*
  * ボールの区画の隣の区画の中央から、ボールの方へ進んでからつかむ距離（要確認）。
  * CAD では、つかむ姿勢（腕 30°・吸着ユニット -19°）のボールの中心は車軸から約 114mm 前 → 180 - 114 = 66mm。
- * 機体の前の端は車軸から 65mm なので、ボール（後ろの端が車軸から約 79mm）とは約 14mm あく。
+ * 機体の前の端は車軸から 65mm なので、ボール（後ろの端が車軸から約 76mm）とは約 11mm あく。
  */
-#define AUTO_APPROACH_MM        66.0f
+#define AUTO_APPROACH_MM        69.0f   /* 2026-12-25: 66 では実機で約 3mm 手前だった */
+/* ボールの引き込み: ファンを回したまま少し前へ進み、左右に揺らして、ボールを吸い口の真ん中に寄せる。
+ * 吸い口は車軸から約 114mm 前なので、6° で左右に約 12mm 動く */
+#define AUTO_PULL_MM            8.0f
+#define AUTO_PULL_DEG           6.0f
+#define AUTO_PULL_SPEED         100.0f  /* mm/s */
+#define AUTO_PULL_TURN_SPEED    100.0f  /* deg/s */
+#define AUTO_PULL_PAUSE_MS      100     /* 1 つの動きごとに止まる時間 */
+#define AUTO_PULL_END_MS        500     /* 揺らし終わってから持ち上げるまで */
 
 /* ================================================================== */
 /* 迷路の探索（ROBOT_MODE_REMOTE で EXPLORE_ENABLE が 1 のとき。app_explore.c） */
@@ -301,6 +337,7 @@
 #define ARM_CATCH_PRE_WAIT_MS   500
 #define ARM_CATCH_TIME          50
 #define ARM_CATCH_WAIT_MS       1000
+#define ARM_CATCH_SUCK_MS       1000  /* ファンを回してから、吸い付くのを待つ時間。ないと、吸い付く前に持ち上げてしまう（2026-12-25 実機） */
 
 /* ホーム（走るとき）: 腕をほぼ真上に立て、吸着ユニットの口を上へ。床から 55mm より下に、機体の外へ出る物がない
  * （その場で回っても壁に当たらない）。先に腕だけをホームの角度へ動かし、待ってから吸着ユニットを回す。ファン OFF */

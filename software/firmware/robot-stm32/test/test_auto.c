@@ -401,6 +401,9 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		set_ir();
 		motion_tick();
 		fake_advance_1ms();
+#if AUTO_PRACTICE
+		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100 ? LINK_BTN_BACK : 0);
+#endif
 		auto_loop();
 		field_pose();
 		hist_x[now_ms % HIST_N] = fx; hist_y[now_ms % HIST_N] = fy; hist_deg[now_ms % HIST_N] = fdeg;
@@ -451,6 +454,14 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		if (!ok_path) { blocked_ok++; return; }   /* もう 1 台が唯一の道をふさいでいる。待ち続けるのが正しい */
 	}
 	if (auto_status() != AUTO_DONE) { FAIL("迷路 %u: 終わらない（状態 %d、%d 回投げた）", seed, auto_status(), auto_throw_count()); return; }
+#if AUTO_PRACTICE
+	/* 練習: つかんだボールを、投げずに持ったまま止まる */
+	if (TEST_CATCH_FAIL_PCT == 0 && !holding) { FAIL("迷路 %u: ボールを持っていない", seed); return; }
+	if (auto_throw_count() != 0) { FAIL("迷路 %u: 練習なのに投げた", seed); return; }
+	(*done)++;
+	*total_ms += now_ms - GATE_OPEN_MS;
+	return;
+#endif
 	{
 		static const uint8_t owner[AUTO_BALL_COUNT] = AUTO_BALL_OWNER;
 		int mine = 0;

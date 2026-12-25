@@ -15,7 +15,7 @@ AUTO_DEFS = -DROBOT_MODE=1
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c
 
-all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch
+all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice
 	./test_ir
 	./test_arm
 	./test_explore
@@ -29,6 +29,7 @@ all: test_ir test_arm test_explore test_console test_link test_motion test_maze 
 	./test_auto_peer
 	./test_auto_scan
 	./test_auto_catch
+	./test_auto_practice
 
 test_motion: $(MOTION_SRCS)
 	$(CC) $(CFLAGS) $(MOTION_SRCS) -lm -o $@
@@ -68,6 +69,10 @@ test_auto_scan: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/I
 test_auto_catch: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) $(AUTO_DEFS) -DTEST_CATCH_FAIL_PCT=20 -DTEST_EXTRA_BALLS=2 $(AUTO_SRCS) -lm -o $@
 
+# 練習（make flash-catch）: ボールをつかんで、持ったまま止まる
+test_auto_practice: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_BALL_X=3 -DPRACTICE_BALL_Y=5 $(AUTO_SRCS) -lm -o $@
+
 test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@
 
@@ -75,5 +80,5 @@ test_console: test_console.c ../Core/Src/app_console.c ../Core/Inc/app_console.h
 	$(CC) $(CFLAGS) test_console.c ../Core/Src/app_console.c -o $@
 
 clean:
-	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch
+	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice
 .PHONY: all clean

@@ -64,7 +64,7 @@ void app_init(void) {
 	app_explore_init();
 #endif
 #if LOG_ENABLE
-	printf("\r\nMySWEEP1 start (%s)\r\n", ROBOT_MODE == ROBOT_MODE_AUTO ? "auto" : EXPLORE_ENABLE ? "remote + explore" : "remote");
+	printf("\r\nMySWEEP1 start (%s)\r\n", AUTO_PRACTICE ? "catch practice" : ROBOT_MODE == ROBOT_MODE_AUTO ? "auto" : EXPLORE_ENABLE ? "remote + explore" : "remote");
 	printf("robot settings: %s\r\n", ROBOT_BODY == ROBOT_BODY_AUTO ? "robot_auto.h" : "robot_remote.h");
 	if (arm_out_of_range() > 0) {
 		printf("WARN: arm angles out of servo range (%d). Check ARM_LOWER_ZERO / ARM_UPPER_ZERO in robot_*.h\r\n", arm_out_of_range());
@@ -218,6 +218,9 @@ void app_loop(void) {
 	uint32_t now = time_ms();
 
 #if ROBOT_MODE == ROBOT_MODE_AUTO
+#if AUTO_PRACTICE
+	auto_practice_update(now, link_buttons());
+#endif
 	auto_loop();
 #else
 #if EXPLORE_ENABLE

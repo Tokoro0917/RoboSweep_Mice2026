@@ -14,6 +14,11 @@
 #include "app_arm.h"
 #include "drv_link.h"
 #include <math.h>
+#if AUTO_PRACTICE
+#include <stdio.h>
+#include "drv_ir.h"
+#include "drv_stepper.h"
+#endif
 
 /* 何をしているか */
 #if AUTO_SCAN_STEP_DEG <= 0 || 90 % AUTO_SCAN_STEP_DEG != 0
@@ -29,6 +34,7 @@ typedef enum {
 	ST_WAIT_PEER,   /* 次の区画にもう 1 台がいるので待っている */
 	ST_APPROACH,    /* ボールの方へ少し進んでいる */
 	ST_CATCH,       /* つかんでいる */
+	ST_PULL,        /* 少し前へ進み、左右に揺らして、ボールを吸い口に寄せている */
 	ST_LIFT,        /* 持ち上げている */
 	ST_BACK,        /* 区画の中央へ戻っている */
 	ST_CONFIRM_ARM, /* 見回しで見つけたボール: 近づく前に、腕を上げて前の区画を見る */
@@ -54,8 +60,6 @@ typedef enum {
 	GOAL_BALL,      /* ボールの区画の隣へ */
 	GOAL_THROW,     /* 投げる場所へ */
 } goal_t;
-
-#define SETTLE_MS 30
 
 static const int8_t BALLS[AUTO_BALL_COUNT][2] = AUTO_BALLS;
 static const uint8_t BALL_OWNER[AUTO_BALL_COUNT] = AUTO_BALL_OWNER;
@@ -96,6 +100,8 @@ static uint32_t last_send;
 static link_peer_t last_sent;
 static int gate_seen;
 static float move_from;       /* 1 区画進み始めたときの motion_distance() */
+static int pull_step;         /* ST_PULL の何番目の動きか */
+static float pull_angle0;     /* 揺らし始めたときの motion_angle() */
 static int side_read;         /* 入っていく区画の横の壁を読んだ */
 
 static cell_t ball_cell(int i) {
@@ -308,8 +314,12 @@ static int front_ball_seen(const link_ball_t *b) {
 static void catch_done(void) {
 	catch_tries = 0;
 	maze_set_avoid(ball_cell(ball_index), 0);   /* もうボールはない */
+#if AUTO_PRACTICE
+	state = ST_DONE;   /* 練習: 投げずに、持ったまま止まる */
+#else
 	goal = GOAL_THROW;
 	state = ST_PLAN;
+#endif
 }
 
 /* 見回し: 今の向きでカメラの結果を集め始める */
@@ -564,6 +574,9 @@ void auto_loop(void) {
 
 	switch (state) {
 	case ST_WAIT_GATE:
+#if AUTO_PRACTICE
+		break;   /* auto_practice_update() が出発させる */
+#endif
 		/* ゲートが見えている状態が続いたあと、見えなくなって AUTO_GATE_OPEN_MS たったら走り出す */
 		if (wall_front()) {
 			if (!gate_seen && now - t0 >= AUTO_GATE_SEEN_MS) {
@@ -628,7 +641,7 @@ void auto_loop(void) {
 	}
 
 	case ST_SETTLE:
-		if (now - t0 >= SETTLE_MS) {
+		if (now - t0 >= AUTO_SETTLE_MS) {
 			sense_front();
 			state = ST_PLAN;
 		}
@@ -641,14 +654,44 @@ void auto_loop(void) {
 		break;
 
 	case ST_CATCH:
-		if (!arm_is_busy() && arm_carry()) {
-			state = ST_LIFT;
+		if (!arm_is_busy()) {
+			pull_step = 0;
+			pull_angle0 = motion_angle();
+			t0 = now;
+			state = ST_PULL;
 		}
 		break;
 
+	case ST_PULL: {
+		/* 揺らす向き（始めの向きから [deg]、左が +）。最後は始めの向きに戻す */
+		static const float swing[] = { AUTO_PULL_DEG, -AUTO_PULL_DEG, AUTO_PULL_DEG, 0.0f };
+		const int swings = (int)(sizeof(swing) / sizeof(swing[0]));
+		if (motion_is_busy()) {
+			t0 = now;
+			break;
+		}
+		if (pull_step > swings) {
+			if (now - t0 >= AUTO_PULL_END_MS && arm_carry()) {
+				state = ST_LIFT;
+			}
+			break;
+		}
+		if (now - t0 < AUTO_PULL_PAUSE_MS) {
+			break;
+		}
+		if (pull_step == 0) {
+			motion_straight(AUTO_PULL_MM, AUTO_PULL_SPEED, 0, AUTO_ACCEL, 0);
+		} else {
+			/* 回りすぎた分がたまらないように、始めからの角度で決める */
+			motion_turn(swing[pull_step - 1] - (motion_angle() - pull_angle0), AUTO_PULL_TURN_SPEED, AUTO_TURN_ACCEL);
+		}
+		pull_step++;
+		break;
+	}
+
 	case ST_LIFT:
 		if (!arm_is_busy()) {
-			motion_straight(-AUTO_APPROACH_MM, AUTO_SPEED, 0, AUTO_ACCEL, 0);
+			motion_straight(-(AUTO_APPROACH_MM + AUTO_PULL_MM), AUTO_SPEED, 0, AUTO_ACCEL, 0);
 			state = ST_BACK;
 		}
 		break;
@@ -850,3 +893,95 @@ void auto_loop(void) {
 		break;
 	}
 }
+
+#if AUTO_PRACTICE
+/* ---- 練習（make flash-catch） ---- */
+/* 何をしたかの記録。ケーブルなしで走らせて、止まったあとに読めるように、くり返しログに出す */
+typedef struct {
+	uint32_t ms;
+	int8_t state, x, y, dir;
+	int16_t ir_fl, ir_fr;
+	int8_t ball, deg;
+	uint8_t cm;
+} practice_record_t;
+#define PRACTICE_RECORD_COUNT 300
+#define PRACTICE_REPORT_MS    10000
+
+static practice_record_t practice_log[PRACTICE_RECORD_COUNT];
+static int practice_n;
+static int practice_prev = -1;
+static uint32_t practice_report_at;
+static int practice_abort;      /* 1 = 腕の動きが終わるのを待って、始めの状態に戻す */
+static int practice_back;       /* 0 = 全部離すのを待つ、1 = Back を待つ、2 = Back を離すのを待つ */
+
+static void practice_record(uint32_t now) {
+	if ((int)state == practice_prev || practice_n >= PRACTICE_RECORD_COUNT) {
+		return;
+	}
+	practice_prev = (int)state;
+	link_ball_t b = { 0 };
+	int got = link_ball(&b);
+	practice_record_t *r = &practice_log[practice_n++];
+	r->ms = now;
+	r->state = (int8_t)state;
+	r->x = pos.x;
+	r->y = pos.y;
+	r->dir = (int8_t)heading;
+	r->ir_fl = (int16_t)ir_get_median(IR_FRONT_LEFT);
+	r->ir_fr = (int16_t)ir_get_median(IR_FRONT_RIGHT);
+	r->ball = got ? (int8_t)b.found : -1;
+	r->deg = b.deg;
+	r->cm = b.cm;
+}
+
+static void practice_report(void) {
+	printf("practice ball=(%d,%d) state=%d retry=%d given_up=%d\r\n", BALLS[0][0], BALLS[0][1],
+			(int)state, catch_retries, catch_given_up);
+	printf("prec,ms,state,x,y,dir,fl,fr,ball,deg,cm\r\n");
+	for (int i = 0; i < practice_n; i++) {
+		const practice_record_t *r = &practice_log[i];
+		printf("prec,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%u\r\n", (unsigned long)r->ms, r->state, r->x, r->y, r->dir,
+				r->ir_fl, r->ir_fr, r->ball, r->deg, r->cm);
+	}
+	printf("practice end n=%d\r\n", practice_n);
+}
+
+/* main ループから auto_loop() の前に呼ぶ */
+void auto_practice_update(uint32_t now, uint8_t buttons) {
+	if (practice_abort) {
+		if (!arm_is_busy()) {
+			practice_abort = 0;
+			auto_init();   /* 腕をホームへ戻し（ファン OFF）、出発を待つ */
+			practice_back = 0;
+		}
+		return;
+	}
+	if (state != ST_WAIT_GATE) {
+		practice_record(now);
+		if (buttons != 0) {   /* どのボタンでも止める */
+			motion_stop();
+			stepper_disable();
+			state = ST_DONE;
+			practice_abort = 1;
+			return;
+		}
+	} else if (buttons == 0) {
+		if (practice_back == 2 && !arm_is_busy()) {
+			practice_n = 0;
+			practice_prev = -1;
+			stepper_enable();
+			sense_front();
+			next_ball();
+			return;
+		}
+		practice_back = 1;
+	} else if (practice_back != 0) {
+		practice_back = buttons == LINK_BTN_BACK ? 2 : 0;
+	}
+	int stopped = state == ST_WAIT_GATE || state == ST_DONE || state == ST_STUCK;
+	if (stopped && practice_n > 0 && now - practice_report_at >= PRACTICE_REPORT_MS) {
+		practice_report_at = now;
+		practice_report();
+	}
+}
+#endif

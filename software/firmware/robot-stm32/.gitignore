@@ -13,3 +13,4 @@ test/test_console
 test/test_explore
 test/*.exe
 test/test_auto_catch
+test/test_auto_practice

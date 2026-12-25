@@ -35,6 +35,7 @@ static const step_t SEQ_CATCH[] = {
 	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CATCH_PHI), ARM_CATCH_TIME },
 	{ ACT_WAIT, ARM_CATCH_WAIT_MS, 0, 0 },
 	{ ACT_FAN, 1, 0, 0 },
+	{ ACT_WAIT, ARM_CATCH_SUCK_MS, 0, 0 },   /* 吸い付くまで待つ */
 	{ ACT_END, 0, 0, 0 },
 };
 
