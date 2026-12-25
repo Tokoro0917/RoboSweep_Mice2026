@@ -55,8 +55,8 @@ static float tread(void) {
 static void update_odometry(void) {
 	int32_t sl = stepper_get_steps(STEPPER_LEFT);
 	int32_t sr = stepper_get_steps(STEPPER_RIGHT);
-	float dl = (float)(sl - prev_steps[STEPPER_LEFT]) * stepper_step_mm();
-	float dr = (float)(sr - prev_steps[STEPPER_RIGHT]) * stepper_step_mm();
+	float dl = (float)(sl - prev_steps[STEPPER_LEFT]) * stepper_step_mm(STEPPER_LEFT);
+	float dr = (float)(sr - prev_steps[STEPPER_RIGHT]) * stepper_step_mm(STEPPER_RIGHT);
 	prev_steps[STEPPER_LEFT] = sl;
 	prev_steps[STEPPER_RIGHT] = sr;
 

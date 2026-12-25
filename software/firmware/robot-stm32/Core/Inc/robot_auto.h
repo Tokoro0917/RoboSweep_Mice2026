@@ -22,6 +22,10 @@
 #define STEPPER_LEFT_DIR_FORWARD_HIGH   1   /* 左の車輪 */
 #define STEPPER_RIGHT_DIR_FORWARD_HIGH  1   /* 右の車輪。2026-12-24 に実機で確認 */
 
+/* 左右の車輪の進み方の差。同じパルス数で、右が左よりこの割合だけ短く進む（まっすぐのはずが右へ曲がるとき +）。
+ * 壁の補正なしで L [mm] 進んで右へ y [mm] ずれたら、2 * y * TREAD_MM / (L * L) */
+#define WHEEL_DIFF              0.0017f /* 2026-12-25: 540mm を 8 回走らせて決めた（補正なしで右へ平均 約 3mm、1 回ごとに ±3mm ばらつく） */
+
 /* ---- サーボの基準（合わせ方は docs/arm-tuning.md） ---- */
 #define ARM_LOWER_ZERO          700   /* φ = 0（腕が前に水平）のときのサーボ1 の角度。2026-12-24 に合わせた（真上 A1 = -200） */
 #define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1（確認済み） */

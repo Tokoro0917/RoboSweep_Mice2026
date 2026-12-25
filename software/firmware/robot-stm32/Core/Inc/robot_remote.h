@@ -20,6 +20,10 @@
 #define STEPPER_LEFT_DIR_FORWARD_HIGH   1   /* 左の車輪 */
 #define STEPPER_RIGHT_DIR_FORWARD_HIGH  0   /* 右の車輪。要確認: 自律機では 1 が正しかった。車輪を浮かせて確かめる */
 
+/* 左右の車輪の進み方の差。同じパルス数で、右が左よりこの割合だけ短く進む（まっすぐのはずが右へ曲がるとき +）。
+ * 壁の補正なしで L [mm] 進んで右へ y [mm] ずれたら、2 * y * TREAD_MM / (L * L) */
+#define WHEEL_DIFF              0.0f    /* まだ測っていない */
+
 /* ---- サーボの基準（合わせ方は docs/arm-tuning.md） ---- */
 #define ARM_LOWER_ZERO          850   /* φ = 0（腕が前に水平）のときのサーボ1 の角度。2026-12-24 に合わせた（真上 A1 = -50） */
 #define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1（確認済み） */
