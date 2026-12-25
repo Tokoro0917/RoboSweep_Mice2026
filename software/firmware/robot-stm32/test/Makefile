@@ -84,9 +84,9 @@ test_auto_practice_throw: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h
 test_auto_search: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_EXTRA_BALLS=1 -DTEST_BALL_OFF=30 -DTEST_SLIP_DEG=16 -DTEST_SLIP_MM=10 $(AUTO_SRCS) -lm -o $@
 
-# 同じことを、実物の 4×6 の迷路で（y=5 を相手陣地とみなす）
+# 同じことを、実物の 4×6 の迷路で（y=5 を相手陣地とみなす）。つかんだあとに、前後に ±40mm まで滑る
 test_auto_search46: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
-	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_EXTRA_BALLS=1 -DTEST_BALL_OFF=30 -DTEST_SLIP_DEG=16 -DTEST_SLIP_MM=10 -DPRACTICE_ENEMY_Y=5 -DTEST_MAZE46 $(AUTO_SRCS) -lm -o $@
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_EXTRA_BALLS=1 -DTEST_BALL_OFF=30 -DTEST_SLIP_DEG=16 -DTEST_SLIP_MM=40 -DPRACTICE_ENEMY_Y=5 -DTEST_MAZE46 $(AUTO_SRCS) -lm -o $@
 
 test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@

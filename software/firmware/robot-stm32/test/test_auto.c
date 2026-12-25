@@ -208,6 +208,39 @@ static void slip(double deg, double mm) {
 	base_deg += deg;
 	field_pose();
 }
+static int cur_cell_x(void);
+static int cur_cell_y(void);
+static int cur_dir(void);
+/*
+ * 機体の前後の縁が壁に当たると、それ以上進まず（車輪だけ滑る）、押されて向きが壁にそろう。
+ * ずれたまま回ると、角（中心から約 70mm）が壁に当たる: turn_hit に、めり込んだ量の最大を残す
+ */
+static double turn_hit;
+static cell_t slip_cell;
+static int slipped;   /* つかんだあとに滑って、まだその区画にいる（2 面に当て終わるまでは直っていないので、この間の旋回は数えない） */
+static void contact(void) {
+	field_pose();
+	int x = cur_cell_x(), y = cur_cell_y(), d = cur_dir();
+	if (!in(x, y)) return;
+	double ox = fx - (x + 0.5) * CELL_MM, oy = fy - (y + 0.5) * CELL_MM;
+	const double face = CELL_MM / 2 - WALL_HALF_MM;
+	double err = fdeg - lround(fdeg / 90.0) * 90.0;
+	if (fabs(motion_turn_speed()) > 0 && fabs(motion_speed()) < 1) {
+		if (fabs(err) > 25 && !slipped)
+			for (int k = 0; k < 4; k++)
+				if (twall(x, y, k)) turn_hit = fmax(turn_hit, ox * DX[k] + oy * DY[k] + 70.0 - face);
+		return;
+	}
+	for (int s = 1; s >= -1; s -= 2) {
+		int wd = s > 0 ? d : (d + 2) & 3;
+		if (!twall(x, y, wd)) continue;
+		double ext = s > 0 ? BODY_FRONT_MM : BODY_REAR_MM, half = s > 0 ? 25 : 45, e = fabs(err) * M_PI / 180.0;
+		double over = ox * DX[wd] + oy * DY[wd] + ext * cos(e) + half * sin(e) - face;
+		if (over <= 0) continue;
+		base_x -= over * DX[wd]; base_y -= over * DY[wd];
+		slip(-copysign(fmin(fabs(err), over / half * 180.0 / M_PI), err), 0);
+	}
+}
 static int cur_cell_x(void) { return (int)floor(fx / CELL_MM); }
 static int cur_cell_y(void) { return (int)floor(fy / CELL_MM); }
 static int cur_dir(void) { return ((int)lround(fdeg / 90.0) % 4 + 4) % 4; }
@@ -374,6 +407,8 @@ static void reset_sim(void) {
 	held_init = held_extra = -1;
 	empty_throw = 0;
 	throw_near = 0;
+	turn_hit = 0;
+	slipped = 0;
 	motion_init();
 	motion_reset_pose();
 	base_x = (AUTO_START_X + 0.5) * CELL_MM; base_y = (AUTO_START_Y + 0.5) * CELL_MM; base_deg = AUTO_START_DIR * 90.0;
@@ -430,10 +465,10 @@ static int throw_spot_reachable(void) {
 }
 
 #ifdef TEST_MAZE46
-/* 実物の 4×6 の迷路（2026-12-25 に実機で探索した地図）。上の行ほど y が大きい */
+/* 実物の 4×6 の迷路（2026-12-25 に実機で探索した地図。相手陣地とみなす y=5 との間は全部塞いだ）。上の行ほど y が大きい */
 static void make_maze46(unsigned seed) {
 	static const char *m[] = {
-		"+---+---+---+---+", "|               |", "+   +---+   +---+", "|       |       |",
+		"+---+---+---+---+", "|               |", "+---+---+---+---+", "|       |       |",
 		"+   +   +   +   +", "|   |       |   |", "+   +---+---+   +", "|   |       |   |",
 		"+   +   +   +   +", "|   |   |   |   |", "+   +   +---+   +", "|   |           |", "+---+---+---+---+" };
 	srand(seed);
@@ -500,15 +535,19 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	for (now_ms = 1; now_ms < TIME_LIMIT_MS; now_ms++) {
 		if (slip_pending) {
 			slip_pending = 0;
+			slipped = 1;
+			slip_cell = auto_cell();
 			slip(((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_DEG, ((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_MM);
 		}
 		set_ir();
 		motion_tick();
 		fake_advance_1ms();
+		contact();
 #if AUTO_PRACTICE
 		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100 ? LINK_BTN_BACK : 0);
 #endif
 		auto_loop();
+		if (slipped && (auto_cell().x != slip_cell.x || auto_cell().y != slip_cell.y)) slipped = 0;
 		field_pose();
 		hist_x[now_ms % HIST_N] = fx; hist_y[now_ms % HIST_N] = fy; hist_deg[now_ms % HIST_N] = fdeg;
 		int x = cur_cell_x(), y = cur_cell_y();
@@ -544,6 +583,8 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		auto_loop();
 		if (stepper_is_enabled()) FAIL("迷路 %u: 終わったあとも、車輪のモーターに電流が流れている", seed);
 	}
+	/* 滑らせるとき: 壁のない区画でつかむと、次に壁に当てるまで直せないので、浅いこすり（15mm まで）は認める */
+	if (AUTO_ALIGN && turn_hit > (TEST_SLIP_MM > 0 ? 15 : 0)) FAIL("迷路 %u: 回るときに、角が壁に %.0fmm めり込んだ", seed, turn_hit);
 	if (moved_before_gate) FAIL("迷路 %u: ゲートが開く前に動いた", seed);
 	if (moved_before_home) FAIL("迷路 %u: アームをホームにする前に動いた", seed);
 	if (bad_catch) FAIL("迷路 %u: つかむ位置がずれている", seed);

@@ -255,20 +255,26 @@
  * 見えなければ見間違い（区画の取り違えなど）として、あきらめる（あとの見回しでまた見つけたら拾う） */
 #define AUTO_FOUND_CONFIRM      1
 /*
- * 前の壁での位置合わせ（AUTO_ALIGN。値の表は robot_auto.h の IR_FRONT_TABLE）
- *   中央では値が頭打ちなので、ALIGN_BACK_MM 下がった所で左右の値から距離を読み、差がなくなるまで回ってから、中央へ戻る。
- *   つかんだあとは必ず（腕を下ろして回ると車輪が滑り、向きが大きくずれるため）。
- *   走行中は、前に壁がある区画で止まって、値が ALIGN_OK_* より低いとき。
+ * 壁当てでの位置合わせ（AUTO_ALIGN）: 機体の前後の縁（上下の基板）はまっすぐなので、壁に軽く押し当てると、
+ * 向きと距離が同時に合う。当てたら、決まった距離だけ戻って区画の中央に着く。
+ *   いつ: スタート（後ろの壁）、前に壁がある区画に着いたとき、つかんだあと、投げる前
+ * センサの値は、壁があるかと、壁までのおおよその距離だけに使う（右前の値は変わりやすく、向き合わせに使うと 10° ずれたことがある）
  */
-#define ALIGN_BACK_MM           20.0f
-#define ALIGN_NEAR_MM           (-13.0f) /* これより壁に近いと値が頭打ち。もう少し下がって読み直す */
-#define ALIGN_DIFF_MM           2.0f    /* 左右の距離の差がこれより小さければ、正対している */
-#define ALIGN_DEG_PER_MM        0.5f    /* 左右の距離の差 1mm あたりに回る角度 */
-#define ALIGN_MAX_DEG           6.0f    /* 1 回に回る角度の上限 */
-#define ALIGN_TRIES             12
-#define ALIGN_NO_WALL           450     /* 左右ともこれより小さければ、壁がないとみなしてやめる */
-#define ALIGN_OK_LEFT           3450
-#define ALIGN_OK_RIGHT          3300
+#define WALL_HALF_MM            6.0f    /* 壁の厚さの半分 */
+#define BODY_FRONT_MM           65.0f   /* 車軸から前の縁まで（CAD。幅 50mm） */
+#define BODY_REAR_MM            53.0f   /* 車軸から後ろの縁まで（CAD。幅 90mm） */
+#define TOUCH_FRONT_MM          (CELL_MM / 2.0f - WALL_HALF_MM - BODY_FRONT_MM)   /* 区画の中央から、前の壁に当たるまで */
+#define TOUCH_REAR_MM           (CELL_MM / 2.0f - WALL_HALF_MM - BODY_REAR_MM)    /* 同じく、後ろの壁に当たるまで */
+#define ALIGN_SPEED             80.0f   /* 当てるときの速さ [mm/s] */
+#define ALIGN_PUSH_MM           20.0f   /* 前の壁に当たってから、さらに押す距離（向きをそろえる） */
+#define ALIGN_PUSH_REAR_MM      50.0f   /* 後ろにはセンサがないので、多めに押す */
+#define ALIGN_TRIES             3       /* 中央に戻って前のセンサの値が低ければ、当て直す回数 */
+#define ALIGN_NO_WALL           450     /* 左前がこれより小さければ、壁がない（壁がないときは 390 以下） */
+#define ALIGN_OK_LEFT           3300    /* 中央に着いていれば、左前はこれより大きい */
+/* 中央より大きく手前で止まると、壁があっても IR_WALL_FRONT に届かない。左右ともこの値以上なら、壁があるとみなす（約 75mm 手前まで）。
+ * 実機: 約 70mm 手前で 698〜964 / 403〜595、壁がないときは 340 / 200 以下 */
+#define ALIGN_FAR_LEFT          520
+#define ALIGN_FAR_RIGHT         280
 /* 運ぶ間はファンを止める。構える姿勢では口が上を向いていて、ボールは吸い口に載っている。0 なら回し続ける */
 #define AUTO_CARRY_FAN_OFF      1
 /* 投げる前に、区画の中央からこれだけ前（投げる向き）へ進み、投げたら中央へ戻る。壁まで近づいて、壁を越えやすくする。
