@@ -252,9 +252,11 @@ static void report_throw(void) {
  * 横のセンサは、区画の中央にいるとき IR_CENTER_*、壁に 1mm 近づくごとに増える。増え方は反応の強さに比例し、
  * 中央の値が IR_CENTER_REF のセンサで IR_PER_MM。
  * 向きが傾くと、片方の壁に近づくのと同じように見える（センサは車軸より前にあるため）。
+ * 横のセンサは車軸の IR_SIDE_AHEAD_MM 前を見る。区画の境目の前後 POST_SEEN_MM では、壁がなくても柱が見える
+ * （区画の中央にいるときは境目の 13mm 手前を見るので、横の壁は分からない）。
  */
+#define POST_SEEN_MM 15.0
 #define IR_PER_MM 20.0
-#define SENSOR_AHEAD_MM 50.0
 #define FRONT_AT_CENTER 3400.0
 #define FRONT_GAP_MM 40.0   /* 区画の中央にいるときの、前のセンサから壁まで（およその値） */
 static void set_ir(void) {
@@ -266,14 +268,22 @@ static void set_ir(void) {
 	double cx = (x + 0.5) * CELL_MM, cy = (y + 0.5) * CELL_MM;
 	double err_deg = fdeg - d * 90.0;
 	err_deg -= 360.0 * floor((err_deg + 180.0) / 360.0);
-	double lat = -(fx - cx) * DY[d] + (fy - cy) * DX[d] + SENSOR_AHEAD_MM * sin(err_deg * M_PI / 180.0);
+	double lat = -(fx - cx) * DY[d] + (fy - cy) * DX[d] + IR_SIDE_AHEAD_MM * sin(err_deg * M_PI / 180.0);
 	double vl = IR_CENTER_LEFT * (1.0 + IR_PER_MM * lat / IR_CENTER_REF);
 	double vr = IR_CENTER_RIGHT * (1.0 - IR_PER_MM * lat / IR_CENTER_REF);
-	int is_peer_l = peer_on && x + DX[l] == peer_x && y + DY[l] == peer_y;
-	int is_peer_r = peer_on && x + DX[r] == peer_x && y + DY[r] == peer_y;
+	/* 横のセンサが見ている所 */
+	double sx = fx + IR_SIDE_AHEAD_MM * DX[d], sy = fy + IR_SIDE_AHEAD_MM * DY[d];
+	int ax = (int)floor(sx / CELL_MM), ay = (int)floor(sy / CELL_MM);
+	double along = DX[d] ? sx : sy;
+	double from_edge = fabs(along - lround(along / CELL_MM) * CELL_MM);
+	int post = from_edge < POST_SEEN_MM;
+	int is_peer_l = peer_on && ax + DX[l] == peer_x && ay + DY[l] == peer_y;
+	int is_peer_r = peer_on && ax + DX[r] == peer_x && ay + DY[r] == peer_y;
+	int side_l = post || is_peer_l || (in(ax, ay) && twall(ax, ay, l));
+	int side_r = post || is_peer_r || (in(ax, ay) && twall(ax, ay, r));
 	int is_peer_f = peer_on && x + DX[d] == peer_x && y + DY[d] == peer_y;
-	fake_ir[IR_LEFT] = (twall(x, y, l) || is_peer_l) ? (int32_t)(vl < 0 ? 0 : vl) : 0;
-	fake_ir[IR_RIGHT] = (twall(x, y, r) || is_peer_r) ? (int32_t)(vr < 0 ? 0 : vr) : 0;
+	fake_ir[IR_LEFT] = side_l ? (int32_t)(vl < 0 ? 0 : vl) : 0;
+	fake_ir[IR_RIGHT] = side_r ? (int32_t)(vr < 0 ? 0 : vr) : 0;
 	int front = twall(x, y, d) || is_peer_f;
 	if (now_ms < GATE_OPEN_MS && x == AUTO_START_X && y == AUTO_START_Y && d == AUTO_START_DIR) front = 1;   /* ゲート */
 	/* 前の値は、壁に近づくほど大きい（距離の 2 乗に反比例）。区画の中央で FRONT_AT_CENTER（実測は約 3400） */

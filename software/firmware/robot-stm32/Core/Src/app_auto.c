@@ -95,6 +95,8 @@ static uint32_t retry_at;     /* ST_WAIT_PEER で、次に回り道を試して�
 static uint32_t last_send;
 static link_peer_t last_sent;
 static int gate_seen;
+static float move_from;       /* 1 区画進み始めたときの motion_distance() */
+static int side_read;         /* 入っていく区画の横の壁を読んだ */
 
 static cell_t ball_cell(int i) {
 	return balls[i];
@@ -190,20 +192,34 @@ static int peer_head_on(cell_t n) {
 	return peer_cell(&pc, &pn, &id) && same(pc, n) && same(pn, pos);
 }
 
-/* 壁を見る。もう 1 台がいる隣の区画の側は、機体を壁と見間違えるので書き込まない */
-static void sense(void) {
+/*
+ * 壁を地図に書く。もう 1 台がいる隣の区画の側は、機体を壁と見間違えるので、壁に見えても書き込まない
+ * （壁かもしれないし、もう 1 台かもしれない。分からないままにする）
+ */
+static void note_wall(cell_t c, dir_t d, int wall) {
 	cell_t pc, pn;
 	uint8_t id;
-	int have_peer = peer_cell(&pc, &pn, &id);
-	const dir_t sides[3] = { DIR_LEFT(heading), heading, DIR_RIGHT(heading) };
-	const int walls[3] = { wall_left(), wall_front(), wall_right() };
-	for (int i = 0; i < 3; i++) {
-		if (have_peer && same(maze_neighbor(pos, sides[i]), pc) && walls[i]) {
-			continue;   /* 壁かもしれないし、もう 1 台かもしれない。分からないままにする */
-		}
-		maze_set_wall(pos, sides[i], walls[i]);
+	if (wall && peer_cell(&pc, &pn, &id) && same(maze_neighbor(c, d), pc)) {
+		return;
 	}
+	maze_set_wall(c, d, wall);
+}
+
+/*
+ * 区画の中央で止まっているとき: 前の壁だけを見る。
+ * 横のセンサは車軸の IR_SIDE_AHEAD_MM 前を見ていて、中央では柱の近くを見てしまうので、
+ * 横の壁は区画に入る途中で読む（sense_sides()）。
+ * スタートの区画など、横を読んでいない区画では「分からない」ままで、行くときに向いて確かめる（look()）。
+ */
+static void sense_front(void) {
+	note_wall(pos, heading, wall_front());
 	maze_mark_visited(pos);
+}
+
+/* 1 区画進む途中（WALL_SIDE_READ_MM 進んだところ）: 入っていく区画 next_cell の横の壁を見る */
+static void sense_sides(void) {
+	note_wall(next_cell, DIR_LEFT(heading), wall_left());
+	note_wall(next_cell, DIR_RIGHT(heading), wall_right());
 }
 
 /* 自分の位置を送る（変わったとき、または AUTO_SEND_INTERVAL_MS ごと） */
@@ -260,6 +276,8 @@ static void start_state(state_t s) {
 		}
 		next_cell = n;
 		motion_straight(CELL_MM, AUTO_SPEED, 0, AUTO_ACCEL, 1);
+		move_from = motion_distance();
+		side_read = 0;
 		break;
 	}
 	case ST_APPROACH:
@@ -558,7 +576,7 @@ void auto_loop(void) {
 		} else if (!gate_seen) {
 			t0 = now;   /* まだゲートを見ていない。見えるまで待つ */
 		} else if (now - t0 >= AUTO_GATE_OPEN_MS && !arm_is_busy()) {
-			sense();
+			sense_front();
 			next_ball();
 		}
 		break;
@@ -575,6 +593,10 @@ void auto_loop(void) {
 		break;
 
 	case ST_MOVE:
+		if (!side_read && motion_distance() - move_from >= WALL_SIDE_READ_MM) {
+			sense_sides();
+			side_read = 1;
+		}
 		if (!motion_is_busy()) {
 			pos = maze_neighbor(pos, heading);
 			next_cell = pos;
@@ -607,7 +629,7 @@ void auto_loop(void) {
 
 	case ST_SETTLE:
 		if (now - t0 >= SETTLE_MS) {
-			sense();
+			sense_front();
 			state = ST_PLAN;
 		}
 		break;
@@ -818,7 +840,7 @@ void auto_loop(void) {
 
 	case ST_SCAN_END:
 		if (!arm_is_busy()) {
-			sense();   /* 回ったので、今の向きで壁を見直す */
+			sense_front();   /* 回ったので、今の向きで壁を見直す */
 			next_ball();
 		}
 		break;

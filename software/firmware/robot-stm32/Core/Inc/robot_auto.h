@@ -34,7 +34,7 @@
 #define IR_WALL_RIGHT           600     /* 右（ir_r） */
 #define IR_WALL_FRONT           1500    /* 前（ir_fl, ir_fr） */
 
-/* 区画の境目を 13mm 過ぎたところ（EXPLORE_SIDE_READ_MM）で、入っていく区画の前の壁があるとみなす値。
+/* 区画の境目を 13mm 過ぎたところ（WALL_SIDE_READ_MM）で、入っていく区画の前の壁があるとみなす値。
  * 実測: 壁あり ir_fl 756・ir_fr 465、なし 約 100 */
 #define IR_WALL_FRONT_FAR       280
 

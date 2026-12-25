@@ -116,6 +116,9 @@
  * 柱は壁がなくても見えるので、柱の前後 IR_POST_SKIP_MM の間は、横の壁による補正をしない */
 #define IR_SIDE_AHEAD_MM        77.0f
 #define IR_POST_SKIP_MM         30.0f
+/* 1 区画進む途中、これだけ進んだところで、入っていく区画の横の壁を読む（探索と自律走行）。
+ * 横のセンサが、壁の真ん中を見ているとき */
+#define WALL_SIDE_READ_MM       (CELL_MM - IR_SIDE_AHEAD_MM)
 
 /* しきい値（IR_WALL_*、IR_CENTER_*、IR_FRONT_TOO_NEAR、IR_HAND）は、機体ごとに robot_auto.h / robot_remote.h に書く */
 
@@ -252,9 +255,6 @@
 #define EXPLORE_SPEED           250.0f  /* mm/s */
 #define EXPLORE_ACCEL           1000.0f /* mm/s^2 */
 #define EXPLORE_WALL_CONTROL    1       /* 横の壁で補正する */
-/* 1 区画進む途中、これだけ進んだところで、入っていく区画の横の壁を読む。
- * 横のセンサが、壁の真ん中を見ているとき（CELL_MM - IR_SIDE_AHEAD_MM） */
-#define EXPLORE_SIDE_READ_MM    (CELL_MM - IR_SIDE_AHEAD_MM)
 /* その場で回るとき */
 #define EXPLORE_TURN_SPEED      180.0f  /* deg/s */
 #define EXPLORE_TURN_ACCEL      720.0f  /* deg/s^2 */

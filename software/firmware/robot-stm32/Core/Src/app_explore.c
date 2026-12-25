@@ -245,7 +245,7 @@ static void run(uint32_t now) {
 		}
 		break;
 	case RUN_STRAIGHT:
-		if (!side_read && motion_distance() - straight_from >= EXPLORE_SIDE_READ_MM) {
+		if (!side_read && motion_distance() - straight_from >= WALL_SIDE_READ_MM) {
 			side_left = wall_left();
 			side_right = wall_right();
 			far_front = wall_front_far();
