@@ -14,3 +14,6 @@ test/test_explore
 test/*.exe
 test/test_auto_catch
 test/test_auto_practice
+test/test_auto_practice_throw
+test/test_auto_search
+test/test_auto_search46

@@ -200,11 +200,28 @@
 #endif
 #endif
 
+/* 1 = ボールの区画を教えずに、迷路を回ってカメラで探す（make flash-search）。
+ * PRACTICE_ENEMY_Y: y がこれ以上の区画を相手陣地とみなす。0 なら、本番と同じ点対称 */
+#ifndef PRACTICE_SEARCH
+#define PRACTICE_SEARCH         0
+#endif
+#ifndef PRACTICE_ENEMY_Y
+#define PRACTICE_ENEMY_Y        0
+#endif
+#define AUTO_SEARCH_LOOK_MS     400   /* 初めて入る区画の前で、カメラの結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
+#define AUTO_SEARCH_TURN_DEG    20.0f /* 正面に見えなければ、これだけ右を向いてもう一度見る（カメラが左前にあり、手前の右のボールが画面から外れるため） */
+#define AUTO_SEARCH_HITS        2     /* この回数以上見えたら、ボールがあるとする */
+
 /* 自分の陣地のボールの区画（要設定）。どの機体もボールの区画は通らない（ボールを押さないため） */
 #if AUTO_PRACTICE
 #ifndef PRACTICE_BALL_X   /* make flash-catch BALL_X=3 BALL_Y=5 のように外から決める */
 #define PRACTICE_BALL_X         2
 #define PRACTICE_BALL_Y         2
+#endif
+#ifndef PRACTICE_THROW_X  /* つかんだあと、この区画から PRACTICE_THROW_DIR の向きへ投げる。-1 なら投げずに持ったまま止まる */
+#define PRACTICE_THROW_X        (-1)
+#define PRACTICE_THROW_Y        (-1)
+#define PRACTICE_THROW_DIR      1
 #endif
 #define AUTO_BALL_COUNT         1
 #define AUTO_BALLS              { { PRACTICE_BALL_X, PRACTICE_BALL_Y } }
@@ -237,6 +254,27 @@
 /* 見回しで見つけたボールは、隣の区画でボールの方を向いたら、近づく前に腕を上げて前の区画にボールがあるか見る。
  * 見えなければ見間違い（区画の取り違えなど）として、あきらめる（あとの見回しでまた見つけたら拾う） */
 #define AUTO_FOUND_CONFIRM      1
+/*
+ * 前の壁での位置合わせ（AUTO_ALIGN。値の表は robot_auto.h の IR_FRONT_TABLE）
+ *   中央では値が頭打ちなので、ALIGN_BACK_MM 下がった所で左右の値から距離を読み、差がなくなるまで回ってから、中央へ戻る。
+ *   つかんだあとは必ず（腕を下ろして回ると車輪が滑り、向きが大きくずれるため）。
+ *   走行中は、前に壁がある区画で止まって、値が ALIGN_OK_* より低いとき。
+ */
+#define ALIGN_BACK_MM           20.0f
+#define ALIGN_NEAR_MM           (-13.0f) /* これより壁に近いと値が頭打ち。もう少し下がって読み直す */
+#define ALIGN_DIFF_MM           2.0f    /* 左右の距離の差がこれより小さければ、正対している */
+#define ALIGN_DEG_PER_MM        0.5f    /* 左右の距離の差 1mm あたりに回る角度 */
+#define ALIGN_MAX_DEG           6.0f    /* 1 回に回る角度の上限 */
+#define ALIGN_TRIES             12
+#define ALIGN_NO_WALL           450     /* 左右ともこれより小さければ、壁がないとみなしてやめる */
+#define ALIGN_OK_LEFT           3450
+#define ALIGN_OK_RIGHT          3300
+/* 運ぶ間はファンを止める。構える姿勢では口が上を向いていて、ボールは吸い口に載っている。0 なら回し続ける */
+#define AUTO_CARRY_FAN_OFF      1
+/* 投げる前に、区画の中央からこれだけ前（投げる向き）へ進み、投げたら中央へ戻る。壁まで近づいて、壁を越えやすくする。
+ * 投げるとき、腕の先は車軸の 104mm 前まで出る（CAD）。120mm なら、先の壁の手前に約 40mm 残り、相手陣地の上には出ない */
+#define AUTO_THROW_AHEAD_MM     120.0f
+#define AUTO_THROW_FAN_MS       800   /* 投げる前に、もう一度ファンを回して待つ時間 */
 #define AUTO_CATCH_RETRY        2     /* つかみ直す回数。それでもだめならそのボールはあきらめる */
 #define AUTO_MAX_BALLS          8     /* ねらうボールの数の上限（最初のボール + 見つけたボール） */
 
@@ -367,17 +405,14 @@
 #define ARM_SCAN_TIME           75
 #define ARM_SCAN_WAIT_MS        1000
 
-/* 投げる: 構える → 待つ → 先端を振る → 少し待つ → 根元を振る
- * 構える: 腕を後ろへ 45° 倒し、口をほぼ真上に向けてボールを載せる（140° より後ろへ倒すと、腕がバッテリーケースに当たる）
- * 根元は 135° → 70° と 65° 振る。前の 135° → 60°（75°、実機で 1 マス手前から壁を越えた前の投げ方と同じ振り幅）から、
- * 軌道を高くするために早めに止めるようにした（docs/design/ball-throw.md） */
-#define ARM_THROW_READY_PHI     1350
-#define ARM_THROW_READY_PSI     500
+/* 運ぶ: 腕を後ろへ 45° 倒し、口をほぼ真上に向けてボールを載せる（140° より後ろへ倒すと、腕がバッテリーケースに当たる） */
+#define ARM_CARRY_PHI           1350
+#define ARM_CARRY_PSI           500
+/* 投げる: 構える → 待つ → 先端と根元を同時に振る（先の速さが足し算になる）
+ * 角度（ARM_THROW_READY_PHI / READY_PSI / PSI / PHI）は、機体ごとに robot_auto.h / robot_remote.h に書く */
 #define ARM_THROW_READY_TIME    75
 #define ARM_THROW_READY_WAIT_MS 1000
-#define ARM_THROW_PSI           400   /* 投げる強さ・向きは実機で合わせる。300 → 400：軌道を高くするため、口を上向きで止める */
-#define ARM_THROW_UPPER_WAIT_MS 0     /* 先端と根元を同時に振る（先の速さが足し算になる）。前は 50ms 待ってから根元を振っていた */
-#define ARM_THROW_PHI           700   /* 600 → 700：早めに止めて、ボールが高い向きに離れるようにした（2026-12-24）。口は水平から 20° 上を向いて止まる */
+#define ARM_THROW_UPPER_WAIT_MS 0     /* 先端を振り始めてから、根元を振るまで。前は 50ms */
 #define ARM_THROW_TIME          0     /* 0 = サーボの最高速（RS204MD）。前は 10（0.1 秒）。遠くへ飛ばすため（2026-12-24） */
 #define ARM_THROW_END_WAIT_MS   300
 /* 根元を振り始めてから、ファンを切るまで [ms]。ファンを回したままだとボールが離れない。

@@ -69,11 +69,11 @@ static const step_t SEQ_THROW[] = {
 #error "ARM_THROW_FAN_OFF_MS は 0〜ARM_THROW_END_WAIT_MS にしてください"
 #endif
 
-/* 持ち上げて運ぶ: 投げる前の「構える」姿勢にする。ファンは ON のまま（自律走行用） */
+/* 持ち上げて運ぶ姿勢にする。ファンは ON のまま（自律走行用） */
 static const step_t SEQ_CARRY[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_READY_PSI), ARM_THROW_READY_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_READY_PHI), ARM_THROW_READY_TIME },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_CARRY_PSI), ARM_THROW_READY_TIME },
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CARRY_PHI), ARM_THROW_READY_TIME },
 	{ ACT_WAIT, ARM_THROW_READY_WAIT_MS, 0, 0 },
 	{ ACT_END, 0, 0, 0 },
 };

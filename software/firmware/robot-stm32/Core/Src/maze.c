@@ -10,6 +10,7 @@ static uint8_t walls[MAZE_SIZE][MAZE_SIZE];
 static uint8_t visited[MAZE_SIZE][MAZE_SIZE];
 static uint8_t avoid[MAZE_SIZE][MAZE_SIZE];
 static uint16_t dist[MAZE_SIZE][MAZE_SIZE];
+static int opponent_y;   /* 0 でなければ、y がこれ以上の区画は相手陣地（練習用） */
 
 static const int8_t DX[4] = { 1, 0, -1, 0 };
 static const int8_t DY[4] = { 0, 1, 0, -1 };
@@ -111,9 +112,16 @@ void maze_update(cell_t c, dir_t heading, int left, int front, int right) {
 	maze_mark_visited(c);
 }
 
+void maze_set_opponent_y(int y) {
+	opponent_y = y;
+}
+
 int maze_is_opponent(cell_t c) {
 	if (!maze_in_field(c.x, c.y)) {
 		return 0;
+	}
+	if (opponent_y > 0) {
+		return c.y >= opponent_y;
 	}
 	cell_t m = { (int8_t)(MAZE_SIZE - 1 - c.x), (int8_t)(MAZE_SIZE - 1 - c.y) };
 	return maze_visited(m);

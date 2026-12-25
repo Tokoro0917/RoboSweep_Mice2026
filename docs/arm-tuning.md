@@ -100,7 +100,8 @@ ZERO と SIGN は機体ごとに違うので、自律機は `robot_auto.h`、リ
 | --- | --- |
 | つかむ `catch` | 吸着ユニットを −19° に、腕を 70°（構え）に → 腕を 30° へ下ろす → ファン ON。吸着ユニットを −22.5° より下へ回すとカメラの台に当たる。構えを通らずに下ろすと、吸着ユニットの縁がボールを横から押す |
 | ホーム `home` | 腕を先に 90° へ → 吸着ユニットを 90° へ。どの姿勢からでも、この順なら当たらない |
-| 投げる `throw` | 構える（腕 135°・吸着ユニット 50°）→ 先端を 40° へ、根元を 70° へ、同時に振る。振り始めにファンを切る |
+| 運ぶ（自律、`arm_carry()`） | 腕 135°・吸着ユニット 50°（口がほぼ真上） |
+| 投げる `throw` | 構える → 先端と根元を同時に振る。振り始めにファンを切る。自律機: 115°・90° → 70°・40°、リモコン機: 135°・50° → 70°・40°（腕・吸着ユニット） |
 | 見回す `scan` | 腕 85°・吸着ユニット 100°。サーボ1 の下のカメラが水平から 15° 下を向く |
 | 持ったまま見る（自律、`arm_look()`） | 見回すのと同じ姿勢で、ファンは ON のまま。つかんだあと、前の区画にボールが残っていないかを見る。持っているボールと吸着ユニットはカメラに写らない（CAD で確認） |
 
@@ -112,9 +113,10 @@ ZERO と SIGN は機体ごとに違うので、自律機は `robot_auto.h`、リ
 | --- | --- | --- |
 | つかむ | 吸着ユニットの口が、機体の前 約 1.4cm の床のボールにかぶさる（後ろ側を 11° 下げた向き）。腕の角度を変えたら `AUTO_APPROACH_MM` も合わせる | `ARM_CATCH_PHI` / `ARM_CATCH_PSI`（構えは `ARM_CATCH_PRE_PHI`） |
 | ホーム | 走っているときに、どこにも当たらない姿勢 | `ARM_HOME_PHI` / `ARM_HOME_PSI` |
-| 構える（投げる前） | ボールを上に載せて、腕を後ろへ大きく上げる。140° より後ろへ倒すと電池ケースに当たる | `ARM_THROW_READY_PHI` / `ARM_THROW_READY_PSI` |
+| 運ぶ | ボールを上に載せて、腕を後ろへ大きく上げる。140° より後ろへ倒すと電池ケースに当たる | `ARM_CARRY_PHI` / `ARM_CARRY_PSI` |
+| 構える（投げる前） | 腕を 135° まで倒したまま先端も大きく倒すと、モーターが電池ケースに当たる | `robot_auto.h` / `robot_remote.h` の `ARM_THROW_READY_PHI` / `ARM_THROW_READY_PSI` |
 | 見回す | 腕を約 85° に上げ、吸着ユニットを後ろへ倒す。カメラが水平から 15° 下を向く | `ARM_SCAN_PHI` / `ARM_SCAN_PSI` |
 
 - 見回す姿勢では、機体をその場で回したときに吸着ユニットが壁（高さ 5cm）に当たらないことも確かめる。
 - 投げる動き（`ARM_THROW_PSI` / `ARM_THROW_PHI`）は、構える姿勢を決めてから、`throw` で何回か試して合わせる。
-- 角度を変えたら、`python hardware/arm/tools/check_arm_poses.py --config software/firmware/robot-stm32/Core/Inc/config.h` で、当たらないか確かめる。
+- 角度を変えたら、`python hardware/arm/tools/check_arm_poses.py --config software/firmware/robot-stm32/Core/Inc/config.h software/firmware/robot-stm32/Core/Inc/robot_auto.h`（リモコン機は `robot_remote.h`） で、当たらないか確かめる。
