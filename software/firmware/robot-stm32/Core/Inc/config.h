@@ -265,9 +265,9 @@
 #define BODY_REAR_MM            53.0f   /* 車軸から後ろの縁まで（CAD。幅 90mm） */
 #define TOUCH_FRONT_MM          (CELL_MM / 2.0f - WALL_HALF_MM - BODY_FRONT_MM)   /* 区画の中央から、前の壁に当たるまで */
 #define TOUCH_REAR_MM           (CELL_MM / 2.0f - WALL_HALF_MM - BODY_REAR_MM)    /* 同じく、後ろの壁に当たるまで */
-#define ALIGN_SPEED             80.0f   /* 当てるときの速さ [mm/s] */
-#define ALIGN_PUSH_MM           20.0f   /* 前の壁に当たってから、さらに押す距離（向きをそろえる） */
-#define ALIGN_PUSH_REAR_MM      50.0f   /* 後ろにはセンサがないので、多めに押す */
+#define ALIGN_SPEED             150.0f  /* 当てるときの速さ [mm/s]。80 だとモーターが共振しやすい速さに入る */
+#define ALIGN_PUSH_MM           15.0f   /* 前の壁に当たってから、さらに押す距離（向きをそろえる）。押す間は空回りするので短くする */
+#define ALIGN_PUSH_REAR_MM      30.0f   /* 後ろにはセンサがないので、多めに押す */
 #define ALIGN_TRIES             3       /* 中央に戻って前のセンサの値が低ければ、当て直す回数 */
 #define ALIGN_NO_WALL           450     /* 左前がこれより小さければ、壁がない（壁がないときは 390 以下） */
 #define ALIGN_OK_LEFT           3300    /* 中央に着いていれば、左前はこれより大きい */
