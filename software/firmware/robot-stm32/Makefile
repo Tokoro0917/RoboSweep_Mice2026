@@ -9,7 +9,8 @@
 #   make flash-remote-on-auto … 確認用。自律機に、リモコンのプログラムを書き込む
 #   make flash-catch BALL_X=3 BALL_Y=5 … 練習用。自律機に、指定した区画のボールをつかみに行くプログラムを書き込む
 #     THROW_X=1 THROW_Y=3 THROW_DIR=1 も付けると、その区画から、その向きへ投げる
-#   make flash-search ENEMY_Y=5 … 練習用。自律機が、ボールを探してつかみ、相手陣地とみなした y=5 より奥へ投げる
+#   make flash-search … 練習用。自律機が、ボールを探してつかみ、相手陣地へ投げる。自分の陣地は横 16 × 縦 8 区画
+#     小さい迷路では、ENEMY_Y=5 のように相手陣地とみなす行（y がこれ以上）を付ける
 #   make auto / remote / explore / remote-on-auto / search … ビルドだけ（build/auto/ などにできる）
 #   何も付けない make / make flash は、config.h の ROBOT_MODE のとおり
 # 必要なもの: arm-none-eabi-gcc（Ubuntu: apt install gcc-arm-none-eabi libnewlib-arm-none-eabi）
@@ -42,8 +43,8 @@ THROW_DIR ?= 1
 BUILD   = build/catch-$(BALL_X)-$(BALL_Y)-throw$(THROW_X)-$(THROW_Y)-$(THROW_DIR)
 ROBOT_DEFS = -DROBOT_MODE=1 -DEXPLORE_ENABLE=0 -DAUTO_PRACTICE=1 -DPRACTICE_BALL_X=$(BALL_X) -DPRACTICE_BALL_Y=$(BALL_Y) '-DPRACTICE_THROW_X=($(THROW_X))' '-DPRACTICE_THROW_Y=($(THROW_Y))' -DPRACTICE_THROW_DIR=$(THROW_DIR)
 else ifeq ($(ROBOT),search)
-# y がこれ以上の区画を相手陣地とみなす（4×6 の迷路なら 5 = いちばん奥の列）
-ENEMY_Y ?= 5
+# y がこれ以上の区画を相手陣地とみなす。8 = 自分の陣地が縦 8 区画（4×6 の迷路なら 5 = いちばん奥の列）
+ENEMY_Y ?= 8
 BUILD   = build/search-$(ENEMY_Y)
 ROBOT_DEFS = -DROBOT_MODE=1 -DEXPLORE_ENABLE=0 -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DPRACTICE_ENEMY_Y=$(ENEMY_Y)
 else

@@ -153,6 +153,10 @@ void auto_init(void) {
 	ball_count = 0;   /* どこにあるか知らない */
 #endif
 	maze_set_opponent_y(PRACTICE_ENEMY_Y);
+	/* 相手陣地との間は、必ず壁で塞がれている（規程 2-4）。見に行かなくても、投げる場所を決められるようにする */
+	for (int x = 0; PRACTICE_ENEMY_Y > 0 && x < MAZE_SIZE; x++) {
+		maze_set_wall((cell_t){ (int8_t)x, PRACTICE_ENEMY_Y - 1 }, DIR_N, 1);
+	}
 #endif
 	search_clear.x = search_clear.y = -1;
 	found_count = 0;
@@ -454,9 +458,20 @@ static float front_position(int32_t v, int side) {
 	return t[n - 1][0];
 }
 
-/* 今いる所から、前の壁に当てて押すまでに進む距離。おおよその位置は、値が安定している左前のセンサで見る */
+/*
+ * 今いる所から、前の壁に当てて押すまでに進む距離。おおよその位置は、値が安定している左前のセンサで見る。
+ * 右を向いて傾いていると、左前は壁に近く、押し足りなくなる。右前のほうが遠く見えたら、その分を ALIGN_PUSH_TILT_MM まで足す
+ * （右前の値は低く出ることがあるので、足すだけにして、上限を付ける）
+ */
 static float push_distance(void) {
-	return TOUCH_FRONT_MM - front_position(ir_get_median(IR_FRONT_LEFT), 1) + ALIGN_PUSH_MM;
+	float left = front_position(ir_get_median(IR_FRONT_LEFT), 1);
+	float tilt = left - front_position(ir_get_median(IR_FRONT_RIGHT), 2);
+	if (tilt < 0.0f) {
+		tilt = 0.0f;
+	} else if (tilt > ALIGN_PUSH_TILT_MM) {
+		tilt = ALIGN_PUSH_TILT_MM;
+	}
+	return TOUCH_FRONT_MM - left + ALIGN_PUSH_MM + tilt;
 }
 
 static int known_wall(int d) {
@@ -823,8 +838,24 @@ static void depart(void) {
 	next_ball();
 }
 
+/*
+ * 止まって待っているだけの間は、車輪のモーターの電流を切る。次の motion_straight() / motion_turn() で自動で入る。
+ * 腕が動いている間と、つかむ・投げる間は、反動で機体が動かないように切らない。
+ */
+static void rest_wheels(uint32_t now) {
+	static uint32_t still;
+	int waiting = state == ST_SEARCH_ARM || state == ST_SEARCH_LOOK || state == ST_CONFIRM_LOOK || state == ST_CHECK_LOOK
+			|| state == ST_SCAN_LOOK || state == ST_WAIT_PEER;
+	if (!waiting || motion_is_busy() || arm_is_busy()) {
+		still = now;
+	} else if (now - still >= AUTO_REST_MS && stepper_is_enabled()) {
+		stepper_disable();
+	}
+}
+
 void auto_loop(void) {
 	uint32_t now = time_ms();
+	rest_wheels(now);
 	send_self(now);
 
 	/* よけていた区画から、もう 1 台がいなくなったら、よけるのをやめる */
@@ -1374,24 +1405,26 @@ typedef struct {
 	uint8_t cm, size;
 	int16_t aim_mm, aim_deg10;   /* 進む距離と、ボールの方へ回った角度 [0.1deg] */
 } practice_record_t;
-#define PRACTICE_RECORD_COUNT 300
-#define PRACTICE_REPORT_MS    10000
+#define PRACTICE_RECORD_COUNT 1000    /* いっぱいになったら、古いものから消す */
+#define PRACTICE_REPORT_MS    15000
 
 static practice_record_t practice_log[PRACTICE_RECORD_COUNT];
-static int practice_n;
+static int practice_n;          /* 記録した数（消したものも数える） */
 static int practice_prev = -1;
 static uint32_t practice_report_at;
 static int practice_abort;      /* 1 = 腕の動きが終わるのを待って、始めの状態に戻す */
-static int practice_back;       /* 0 = 全部離すのを待つ、1 = Back を待つ、2 = Back を離すのを待つ */
+/* 出発を待つ間のスイッチ: 0 = 離すのを待つ、1 = 押すのを待つ、2 = 押したあと離すのを待つ、3 = AUTO_START_DELAY_MS 待っている */
+static int practice_start;
+static uint32_t practice_released;
 
 static void practice_record(uint32_t now) {
-	if ((int)state == practice_prev || practice_n >= PRACTICE_RECORD_COUNT) {
+	if ((int)state == practice_prev) {
 		return;
 	}
 	practice_prev = (int)state;
 	link_ball_t b = { 0 };
 	int got = link_ball(&b);
-	practice_record_t *r = &practice_log[practice_n++];
+	practice_record_t *r = &practice_log[practice_n++ % PRACTICE_RECORD_COUNT];
 	r->ms = now;
 	r->state = (int8_t)state;
 	r->x = pos.x;
@@ -1412,8 +1445,8 @@ static void practice_report(void) {
 	printf("practice ball=(%d,%d) state=%d retry=%d given_up=%d\r\n", b < 0 ? -1 : balls[b].x, b < 0 ? -1 : balls[b].y,
 			(int)state, catch_retries, catch_given_up);
 	printf("prec,ms,state,x,y,dir,fl,fr,ball,deg,cm,size,aim_mm,aim_deg10\r\n");
-	for (int i = 0; i < practice_n; i++) {
-		const practice_record_t *r = &practice_log[i];
+	for (int i = practice_n > PRACTICE_RECORD_COUNT ? practice_n - PRACTICE_RECORD_COUNT : 0; i < practice_n; i++) {
+		const practice_record_t *r = &practice_log[i % PRACTICE_RECORD_COUNT];
 		printf("prec,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%d\r\n", (unsigned long)r->ms, r->state, r->x, r->y, r->dir,
 				r->ir_fl, r->ir_fr, r->ball, r->deg, r->cm, r->size, r->aim_mm, r->aim_deg10);
 	}
@@ -1421,34 +1454,47 @@ static void practice_report(void) {
 }
 
 /* main ループから auto_loop() の前に呼ぶ */
-void auto_practice_update(uint32_t now, uint8_t buttons) {
+int auto_practice_is_counting(void) {
+	return practice_start == 3;
+}
+
+void auto_practice_update(uint32_t now, int pressed) {
 	if (practice_abort) {
 		if (!arm_is_busy()) {
 			practice_abort = 0;
 			auto_init();   /* 腕をホームへ戻し（ファン OFF）、出発を待つ */
-			practice_back = 0;
+			practice_start = 0;
 		}
 		return;
 	}
 	if (state != ST_WAIT_GATE) {
 		practice_record(now);
-		if (buttons != 0) {   /* どのボタンでも止める */
+		if (pressed) {   /* もう一度押したら止める */
 			motion_stop();
 			stepper_disable();
 			state = ST_DONE;
 			practice_abort = 1;
 			return;
 		}
-	} else if (buttons == 0) {
-		if (practice_back == 2 && !arm_is_busy()) {
+	} else if (practice_start == 3) {
+		if (pressed) {
+			practice_start = 0;   /* 動き出す前にもう一度押したら、取りやめる */
+		} else if (now - practice_released >= AUTO_START_DELAY_MS && !arm_is_busy()) {
+			practice_start = 0;
 			practice_n = 0;
 			practice_prev = -1;
 			depart();
 			return;
 		}
-		practice_back = 1;
-	} else if (practice_back != 0) {
-		practice_back = buttons == LINK_BTN_BACK ? 2 : 0;
+	} else if (pressed) {
+		if (practice_start == 1) {
+			practice_start = 2;
+		}
+	} else if (practice_start == 2) {
+		practice_start = 3;
+		practice_released = now;
+	} else {
+		practice_start = 1;
 	}
 	int stopped = state == ST_WAIT_GATE || state == ST_DONE || state == ST_STUCK;
 	if (stopped && practice_n > 0 && now - practice_report_at >= PRACTICE_REPORT_MS) {

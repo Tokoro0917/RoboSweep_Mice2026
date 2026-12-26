@@ -26,7 +26,7 @@
 #define EXPLORE_ENABLE          0
 #endif
 
-/* 1 = 自律走行の練習（make flash-catch）。リモコンの Back で出発し、ボール 1 個をつかんだら、持ったまま止まる。
+/* 1 = 自律走行の練習（make flash-catch）。本体のスイッチ（S5 か S6）で出発し、ボール 1 個をつかんだら、持ったまま止まる。
  * どのボタンでも止まる。試合では必ず 0 にする */
 #ifndef AUTO_PRACTICE
 #define AUTO_PRACTICE           0
@@ -208,6 +208,8 @@
 #ifndef PRACTICE_ENEMY_Y
 #define PRACTICE_ENEMY_Y        0
 #endif
+#define AUTO_REST_MS            60    /* 止まってカメラで見る間、これだけたったら車輪の電流を切る（熱と電池のため）。次に動くときに自動で入る */
+#define AUTO_START_DELAY_MS     3000  /* 本体のスイッチを離してから動き出すまで（手を離す時間） */
 #define AUTO_SEARCH_LOOK_MS     400   /* 初めて入る区画の前で、カメラの結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
 #define AUTO_SEARCH_TURN_DEG    20.0f /* 正面に見えなければ、これだけ右を向いてもう一度見る（カメラが左前にあり、手前の右のボールが画面から外れるため） */
 #define AUTO_SEARCH_HITS        2     /* この回数以上見えたら、ボールがあるとする */
@@ -267,6 +269,7 @@
 #define TOUCH_REAR_MM           (CELL_MM / 2.0f - WALL_HALF_MM - BODY_REAR_MM)    /* 同じく、後ろの壁に当たるまで */
 #define ALIGN_SPEED             150.0f  /* 当てるときの速さ [mm/s]。80 だとモーターが共振しやすい速さに入る */
 #define ALIGN_PUSH_MM           15.0f   /* 前の壁に当たってから、さらに押す距離（向きをそろえる）。押す間は空回りするので短くする */
+#define ALIGN_PUSH_TILT_MM      15.0f   /* 傾いて見えるときに、前の壁へ押す量を足す上限 */
 #define ALIGN_PUSH_REAR_MM      30.0f   /* 後ろにはセンサがないので、多めに押す */
 #define ALIGN_TRIES             3       /* 中央に戻って前のセンサの値が低ければ、当て直す回数 */
 #define ALIGN_NO_WALL           450     /* 左前がこれより小さければ、壁がない（壁がないときは 390 以下） */
@@ -313,7 +316,10 @@
  * CAD では、つかむ姿勢（腕 30°・吸着ユニット -19°）のボールの中心は車軸から約 114mm 前 → 180 - 114 = 66mm。
  * 機体の前の端は車軸から 65mm なので、ボール（後ろの端が車軸から約 76mm）とは約 11mm あく。
  */
-#define AUTO_APPROACH_MM        69.0f   /* 2026-12-25: 66 では実機で約 3mm 手前だった */
+/* 吸い口は、車軸から CELL_MM - AUTO_APPROACH_MM 前に下りるとみなす。吸い口がボールより奥に下りる（ボールが機体に近すぎる）なら減らす。
+ * 2026-12-26: 実測では車軸から約 115mm 前（腕 30°）、腕 26° ではそれより約 3mm 手前（計算）= 68。
+ * 走らせると奥に下りていたので、6mm 減らしてある */
+#define AUTO_APPROACH_MM        62.0f
 /* ボールは区画の真ん中からずれていることが多いので、隣の区画で止まってカメラで位置を測り、
  * 吸い口の正面に来るように回って、測った距離だけ進む。0 なら、いつも AUTO_APPROACH_MM だけまっすぐ進む */
 #define AUTO_AIM                1
@@ -327,9 +333,9 @@
 #define CAM_FOCAL_PX            112.2f
 #define CAM_SIZE_EXTRA_PX       4.5f
 #define BALL_RADIUS_MM          35.0f
-/* ボールの引き込み: ファンを回したまま少し前へ進み、左右に揺らして、ボールを吸い口の真ん中に寄せる。
+/* ボールの引き込み: ファンを回したまま少し下がり、左右に揺らして、ボールを吸い口の真ん中に寄せる。
  * 吸い口は車軸から約 114mm 前なので、6° で左右に約 12mm 動く */
-#define AUTO_PULL_MM            8.0f
+#define AUTO_PULL_MM            (-8.0f) /* 前へ進むのが + */
 #define AUTO_PULL_DEG           6.0f
 #define AUTO_PULL_SPEED         100.0f  /* mm/s */
 #define AUTO_PULL_TURN_SPEED    100.0f  /* deg/s */
@@ -386,9 +392,8 @@
 /* つかむ: ボールの上（構え）へ → 待つ → 吸着ユニットの向きはそのままで、腕を下ろしてボールにかぶせる → 待つ → ファン ON。
  * 構えを通らずに下ろすと、吸着ユニットの縁がボールを横から押す（CAD） */
 #define ARM_CATCH_PRE_PHI       700
-#define ARM_CATCH_PHI           300   /* 吸着ユニットの口が、機体の前 約 1.4cm の床のボールにかぶさる（後ろ側を 11° 下げた向き）。
-                                        腕 30° は、サーボ 150°（範囲の端）で、前のプログラムのつかむ角度（ARM_CATCH_LOWER 1500）と同じ。
-                                        吸着ユニットの金具の設計（腕 24.5°）より下げると、サーボの範囲の外になる */
+/* 腕を下ろす角度 ARM_CATCH_PHI は、機体ごとに robot_auto.h / robot_remote.h に書く。CAD では 30° で、吸着ユニットの口が
+ * 機体の前 約 1.4cm の床のボールにかぶさる（後ろ側を 11° 下げた向き） */
 #define ARM_CATCH_PSI           (-190)  /* -22.5° より下へ回すと、吸着ユニットがカメラの台に当たる（CAD。余裕 3.5°） */
 #define ARM_CATCH_PRE_TIME      50
 #define ARM_CATCH_PRE_WAIT_MS   500

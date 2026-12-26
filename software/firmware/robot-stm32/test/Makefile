@@ -15,7 +15,7 @@ AUTO_DEFS = -DROBOT_MODE=1
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c
 
-all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46
+all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46 test_auto_search168
 	./test_ir
 	./test_arm
 	./test_explore
@@ -33,6 +33,7 @@ all: test_ir test_arm test_explore test_console test_link test_motion test_maze 
 	./test_auto_practice_throw
 	./test_auto_search
 	./test_auto_search46
+	./test_auto_search168
 
 test_motion: $(MOTION_SRCS)
 	$(CC) $(CFLAGS) $(MOTION_SRCS) -lm -o $@
@@ -88,6 +89,10 @@ test_auto_search: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core
 test_auto_search46: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_EXTRA_BALLS=1 -DTEST_BALL_OFF=30 -DTEST_SLIP_DEG=16 -DTEST_SLIP_MM=40 -DPRACTICE_ENEMY_Y=5 -DTEST_MAZE46 $(AUTO_SRCS) -lm -o $@
 
+# 同じことを、実物の大きさ（自分の陣地が横 16 × 縦 8 区画）のでたらめな迷路で
+test_auto_search168: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_EXTRA_BALLS=1 -DTEST_BALL_OFF=30 -DTEST_SLIP_DEG=16 -DTEST_SLIP_MM=10 -DPRACTICE_ENEMY_Y=8 -DTEST_FIELD_H=8 $(AUTO_SRCS) -lm -o $@
+
 test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@
 
@@ -95,5 +100,5 @@ test_console: test_console.c ../Core/Src/app_console.c ../Core/Inc/app_console.h
 	$(CC) $(CFLAGS) test_console.c ../Core/Src/app_console.c -o $@
 
 clean:
-	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46
+	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46 test_auto_search168
 .PHONY: all clean

@@ -479,11 +479,43 @@ static void make_maze46(unsigned seed) {
 	}
 }
 #endif
+#ifdef TEST_FIELD_H
+/* 自分の陣地が横 16 × 縦 TEST_FIELD_H の、でたらめな迷路。相手陣地との間は全部壁。どの区画にも行ける */
+static void make_field(unsigned seed) {
+	static int q[MAZE_SIZE * MAZE_SIZE][2];
+	static uint8_t seen[MAZE_SIZE][MAZE_SIZE];
+	int n = 1;
+	srand(seed);
+	for (int x = 0; x < MAZE_SIZE; x++) for (int y = 0; y < MAZE_SIZE; y++) { truth[x][y] = 15; ours[x][y] = y < TEST_FIELD_H; seen[x][y] = 0; }
+	q[0][0] = AUTO_START_X; q[0][1] = AUTO_START_Y; seen[AUTO_START_X][AUTO_START_Y] = 1;
+	while (n > 0) {   /* 穴掘り法 */
+		int x = q[n - 1][0], y = q[n - 1][1], r = rand() & 3, k;
+		for (k = 0; k < 4; k++) {
+			int d = (r + k) & 3, nx = x + DX[d], ny = y + DY[d];
+			if (!in(nx, ny) || !ours[nx][ny] || seen[nx][ny]) continue;
+			truth[x][y] &= (uint8_t)~(1 << d); truth[nx][ny] &= (uint8_t)~(1 << ((d + 2) & 3));
+			seen[nx][ny] = 1; q[n][0] = nx; q[n][1] = ny; n++;
+			break;
+		}
+		if (k == 4) n--;
+	}
+	for (int i = 0; i < 25; i++) {   /* 壁をいくつか抜いて、回り道を作る */
+		int x = rand() % MAZE_SIZE, y = rand() % TEST_FIELD_H, d = rand() & 3, nx = x + DX[d], ny = y + DY[d];
+		if (!in(nx, ny) || !ours[nx][ny]) continue;
+		truth[x][y] &= (uint8_t)~(1 << d); truth[nx][ny] &= (uint8_t)~(1 << ((d + 2) & 3));
+	}
+}
+#endif
+static int64_t run_ms, on_ms;   /* 全部の時間と、車輪に電流を流した時間 */
+static uint32_t longest_ms;   /* いちばん長くかかった時間 */
+static int over_5min;
 static int true_dist(int ax, int ay, int bx, int by, int skip_x, int skip_y, int path[][2], int *plen);
 
 static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 #ifdef TEST_MAZE46
 	make_maze46(seed);
+#elif defined(TEST_FIELD_H)
+	make_field(seed);
 #else
 	make_maze(seed, 6);   /* AUTO_BALLS（x < 6）が自分の陣地に入るようにする */
 	sim_open(AUTO_START_X, AUTO_START_Y, AUTO_START_DIR);   /* ゲートの先は通れる */
@@ -539,12 +571,15 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 			slip_cell = auto_cell();
 			slip(((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_DEG, ((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_MM);
 		}
+		run_ms++; on_ms += stepper_is_enabled() != 0;
+		if (motion_is_busy() && !stepper_is_enabled()) { FAIL("迷路 %u: 電流を切ったまま動こうとした", seed); return; }
 		set_ir();
 		motion_tick();
 		fake_advance_1ms();
 		contact();
 #if AUTO_PRACTICE
-		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100 ? LINK_BTN_BACK : 0);
+		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100);
+		if (now_ms < GATE_OPEN_MS + 100 + AUTO_START_DELAY_MS && (fabs(motion_speed()) > 0 || fabs(motion_turn_speed()) > 0)) { FAIL("迷路 %u: スイッチを離してすぐ動いた", seed); return; }
 #endif
 		auto_loop();
 		if (slipped && (auto_cell().x != slip_cell.x || auto_cell().y != slip_cell.y)) slipped = 0;
@@ -613,6 +648,8 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	if (PRACTICE_SEARCH) {
 		if (auto_throw_count() != 1 || holding) { FAIL("迷路 %u: 投げた数が %d", seed, auto_throw_count()); return; }
 		if (!extra_caught[0]) { FAIL("迷路 %u: 探したボールをつかんでいない", seed); return; }
+		if (now_ms - GATE_OPEN_MS > longest_ms) longest_ms = now_ms - GATE_OPEN_MS;
+		if (now_ms - GATE_OPEN_MS > 5 * 60 * 1000) over_5min++;
 		(*done)++;
 		*total_ms += now_ms - GATE_OPEN_MS;
 		return;
@@ -659,9 +696,11 @@ int main(void) {
 			);
 	printf("迷路 %d 個: 全部投げて終わった %d（うち、ボールの区画を通らないと投げる場所に行けなかった %d）", TRIALS, done, pushed);
 	if (done) printf("（ゲートが開いてから平均 %.0f 秒）", (double)total / done / 1000.0);
+	if (longest_ms) printf("、最長 %.0f 秒、5 分を超えた %d", longest_ms / 1000.0, over_5min);
 	if (blocked_ok) printf("、もう 1 台が唯一の道をふさいでいて待ち続けた %d", blocked_ok);
 	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個（近くで見るとなかったので、あきらめた %d 回）", extra_total, extra_got, rejected_total);
 	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回（うち、つかめていたのに落とした %d 回）、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, dropped_total, given_up_total);
+	if (run_ms) printf("\n  車輪に電流を流していた時間: %.0f%%", 100.0 * (double)on_ms / (double)run_ms);
 	printf("\n  つかむときの、吸い口とボールのずれ: 最大 %.1fmm", catch_err);
 	printf("\n");
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);

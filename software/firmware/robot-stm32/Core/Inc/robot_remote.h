@@ -32,6 +32,7 @@
 
 /* ---- 投げ方（角度の意味は config.h。0.1° 単位） ---- */
 /* 根元だけを 65° 振り、口を水平から 20° 上に向けて止める（2026-12-24）。自律機では、先端も振るほうが遠くへ飛んだ */
+#define ARM_CATCH_PHI           300     /* 腕を下ろす角度（0.1°）。CAD の値 */
 #define ARM_THROW_READY_PHI     1350
 #define ARM_THROW_READY_PSI     500
 #define ARM_THROW_PSI           400

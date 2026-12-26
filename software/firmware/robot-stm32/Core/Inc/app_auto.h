@@ -51,8 +51,10 @@ int auto_catch_retry_count(void);   /* つかみ損ねて、つかみ直した�
 int auto_catch_given_up(void);      /* つかめずにあきらめたボールの数 */
 int auto_found_rejected(void);      /* 見回しで見つけたが、近くで見るとなかったボールの数 */
 
-/* 練習（AUTO_PRACTICE が 1 のときだけ。make flash-catch）: Back を押して離すと出発、走行中はどのボタンでも止まる。
+/* 練習（AUTO_PRACTICE が 1 のときだけ。make flash-catch）: 本体のスイッチ（S5 か S6）を押して離すと 3 秒後に出発、走行中に押すと止まる。
  * auto_loop() の前に呼ぶ */
-void auto_practice_update(uint32_t now, uint8_t buttons);
+void auto_practice_update(uint32_t now, int pressed);
+/* スイッチを離してから、動き出すまでの間なら 1（LED 用） */
+int auto_practice_is_counting(void);
 
 #endif /* INC_APP_AUTO_H_ */
