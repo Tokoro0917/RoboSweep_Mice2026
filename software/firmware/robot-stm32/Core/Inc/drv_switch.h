@@ -6,7 +6,10 @@
 
 void switch_init(void);
 
-/* S5 か S6 のどちらかを押していれば 1（20ms 続いた値だけを使う）。main ループから毎回呼ぶ */
+#define SWITCH_S5 1
+#define SWITCH_S6 2
+
+/* 押しているスイッチ（SWITCH_S5 / SWITCH_S6 の足し算。20ms 続いた値だけを使う）。main ループから毎回呼ぶ */
 int switch_pressed(uint32_t now);
 
 #endif /* INC_DRV_SWITCH_H_ */

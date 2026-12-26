@@ -19,7 +19,8 @@ void switch_init(void) {
 int switch_pressed(uint32_t now) {
 	static int stable, last;
 	static uint32_t changed;
-	int raw = HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_12) == GPIO_PIN_RESET || HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_12) == GPIO_PIN_RESET;
+	int raw = (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_12) == GPIO_PIN_RESET ? SWITCH_S5 : 0)
+			| (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_12) == GPIO_PIN_RESET ? SWITCH_S6 : 0);
 	if (raw != last) {
 		last = raw;
 		changed = now;

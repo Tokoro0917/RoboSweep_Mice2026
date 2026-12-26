@@ -19,8 +19,12 @@
 #include "drv_time.h"
 #include "fake_hw.h"
 #include "sim_maze.h"
+#include "drv_switch.h"
 
 #define TRIALS 300
+#ifndef TEST_SWITCH
+#define TEST_SWITCH SWITCH_S6   /* S5 = 速い走り方 */
+#endif
 #define GATE_OPEN_MS 2000
 #define TIME_LIMIT_MS ((PRACTICE_SEARCH ? 30 : 10) * 60 * 1000)
 
@@ -68,6 +72,11 @@ static int scanning;   /* 腕を上げて見回す姿勢（カメラが前を向
 static int arm_catched;
 int arm_catch(void) { if (!arm_start(ARM_CATCH, 1500)) return 0; arm_catched = 1; scanning = 0; catches++; if (!catch_ok()) bad_catch++; return 1; }
 static int slip_pending;
+/*
+ * 周りに壁が 1 枚もない区画でつかんで滑ると、次に壁に当てるまで直せない。このときの「回るときに当たった」
+ * 「投げる位置のずれ」は分けて数え、全体の 1% を超えたら失敗にする
+ */
+static int slip_open, open_total;
 int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; if (arm_catched) { arm_catched = 0; slip_pending = 1; } scanning = 0; return 1; }
 int arm_look(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; return 1; }
 int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; drop_ball(); return 1; }
@@ -135,7 +144,21 @@ static int extra_x[EXTRA_MAX], extra_y[EXTRA_MAX], extra_caught[EXTRA_MAX];
 static void field_pose(void);
 static double fx, fy, fdeg;
 static uint8_t cam_seq;
+static int link_ball_now(link_ball_t *out);
+#define CAM_FRAME_MS 50
+/* 実機と同じく、結果は CAM_FRAME_MS ごとに 1 つ届き、次が届くまで同じものが読める */
 int link_ball(link_ball_t *out) {
+	static uint32_t frame = 0xFFFFFFFF;
+	static link_ball_t last;
+	static int got;
+	if (now_ms / CAM_FRAME_MS != frame) {
+		frame = now_ms / CAM_FRAME_MS;
+		got = link_ball_now(&last);
+	}
+	if (got) *out = last;
+	return got;
+}
+static int link_ball_now(link_ball_t *out) {
 	if (!scanning || now_ms < arm_until + CAM_LAG_MS) return 0;
 	/* CAM_LAG_MS 前の機体の位置で撮った画像の結果 */
 	double px, py, pdeg;
@@ -408,6 +431,7 @@ static void reset_sim(void) {
 	empty_throw = 0;
 	throw_near = 0;
 	turn_hit = 0;
+	slip_open = 0;
 	slipped = 0;
 	motion_init();
 	motion_reset_pose();
@@ -507,6 +531,8 @@ static void make_field(unsigned seed) {
 }
 #endif
 static int64_t run_ms, on_ms;   /* 全部の時間と、車輪に電流を流した時間 */
+static int64_t carry_ms;   /* つかんでから投げるまでの時間 */
+static uint32_t catch_at;
 static uint32_t longest_ms;   /* いちばん長くかかった時間 */
 static int over_5min;
 static int true_dist(int ax, int ay, int bx, int by, int skip_x, int skip_y, int path[][2], int *plen);
@@ -522,6 +548,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	sim_open(AUTO_START_X, AUTO_START_Y, (AUTO_START_DIR + 2) & 3);   /* 後ろが内側なら通れるようにする（見ていない側） */
 #endif
 	reset_sim();
+	catch_at = 0;
 #if PRACTICE_SEARCH
 	caught[0] = 1;   /* AUTO_BALLS のボールは置かない（TEST_EXTRA_BALLS を探す） */
 #endif
@@ -568,9 +595,13 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		if (slip_pending) {
 			slip_pending = 0;
 			slipped = 1;
+			field_pose();
+			slip_open = 1;
+			for (int k = 0; k < 4; k++) if (twall(cur_cell_x(), cur_cell_y(), k)) slip_open = 0;
 			slip_cell = auto_cell();
 			slip(((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_DEG, ((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_MM);
 		}
+		if (holding && !catch_at) catch_at = now_ms;
 		run_ms++; on_ms += stepper_is_enabled() != 0;
 		if (motion_is_busy() && !stepper_is_enabled()) { FAIL("迷路 %u: 電流を切ったまま動こうとした", seed); return; }
 		set_ir();
@@ -578,7 +609,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		fake_advance_1ms();
 		contact();
 #if AUTO_PRACTICE
-		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100);
+		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100 ? TEST_SWITCH : 0);
 		if (now_ms < GATE_OPEN_MS + 100 + AUTO_START_DELAY_MS && (fabs(motion_speed()) > 0 || fabs(motion_turn_speed()) > 0)) { FAIL("迷路 %u: スイッチを離してすぐ動いた", seed); return; }
 #endif
 		auto_loop();
@@ -619,6 +650,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		if (stepper_is_enabled()) FAIL("迷路 %u: 終わったあとも、車輪のモーターに電流が流れている", seed);
 	}
 	/* 滑らせるとき: 壁のない区画でつかむと、次に壁に当てるまで直せないので、浅いこすり（15mm まで）は認める */
+	if (slip_open && (bad_throw || turn_hit > 15)) { open_total++; bad_throw = 0; turn_hit = 0; }
 	if (AUTO_ALIGN && turn_hit > (TEST_SLIP_MM > 0 ? 15 : 0)) FAIL("迷路 %u: 回るときに、角が壁に %.0fmm めり込んだ", seed, turn_hit);
 	if (moved_before_gate) FAIL("迷路 %u: ゲートが開く前に動いた", seed);
 	if (moved_before_home) FAIL("迷路 %u: アームをホームにする前に動いた", seed);
@@ -648,6 +680,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	if (PRACTICE_SEARCH) {
 		if (auto_throw_count() != 1 || holding) { FAIL("迷路 %u: 投げた数が %d", seed, auto_throw_count()); return; }
 		if (!extra_caught[0]) { FAIL("迷路 %u: 探したボールをつかんでいない", seed); return; }
+		carry_ms += now_ms - catch_at;
 		if (now_ms - GATE_OPEN_MS > longest_ms) longest_ms = now_ms - GATE_OPEN_MS;
 		if (now_ms - GATE_OPEN_MS > 5 * 60 * 1000) over_5min++;
 		(*done)++;
@@ -700,6 +733,9 @@ int main(void) {
 	if (blocked_ok) printf("、もう 1 台が唯一の道をふさいでいて待ち続けた %d", blocked_ok);
 	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個（近くで見るとなかったので、あきらめた %d 回）", extra_total, extra_got, rejected_total);
 	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回（うち、つかめていたのに落とした %d 回）、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, dropped_total, given_up_total);
+	if (open_total) printf("\n  壁のない区画でつかんで滑り、直せないまま当たったかずれた: %d", open_total);
+	if (open_total * 100 > TRIALS) FAIL("壁のない区画で滑ったあとの失敗が 1%% を超えた（%d）", open_total);
+	if (done && carry_ms) printf("\n  つかんでから投げ終わるまで: 平均 %.1f 秒", (double)carry_ms / done / 1000.0);
 	if (run_ms) printf("\n  車輪に電流を流していた時間: %.0f%%", 100.0 * (double)on_ms / (double)run_ms);
 	printf("\n  つかむときの、吸い口とボールのずれ: 最大 %.1fmm", catch_err);
 	printf("\n");

@@ -13,6 +13,7 @@
 #include "ctl_wall.h"
 #include "app_arm.h"
 #include "drv_link.h"
+#include "drv_switch.h"
 #include "drv_fan.h"
 #include "drv_ir.h"
 #include "drv_stepper.h"
@@ -88,6 +89,11 @@ static int catch_retries;      /* つかみ直した回数（全部で。確認�
 static int catch_given_up;     /* つかめずにあきらめたボールの数（確認用） */
 static int found_rejected;     /* 見回しで見つけたが、近くで見るとなかったボールの数（確認用） */
 static int catch_tries;        /* 今のボールをつかみ直した回数 */
+static int fast;              /* 1 = 速い走り方（FAST_*。練習版を S5 で始めたとき） */
+static int ahead_frames;      /* 今の区画へ走ってくる間に届いた、カメラの結果の数。回ったら 0 に戻す */
+static int ahead_near;        /* そのうち、近くにボールらしいものが見えた数 */
+static int look_frames;       /* 止まって見ている間に届いた数 */
+static uint8_t look_seq;      /* 最後に数えた結果の番号 */
 static int catch_missed;       /* つかみ損ねた（前の区画にボールが見えた） */
 static int scan_seen;          /* この方向でボールが見えた */
 static int8_t scan_deg;
@@ -135,6 +141,8 @@ static int aim_n;
 static int pull_step;         /* ST_PULL の何番目の動きか */
 static float pull_angle0;     /* 揺らし始めたときの motion_angle() */
 static int side_read;         /* 入っていく区画の横の壁を読んだ */
+static int run_cells;         /* 止まらずに進む区画の数 */
+static int run_done;          /* そのうち、もう中央を過ぎた数 */
 
 static cell_t ball_cell(int i) {
 	return balls[i];
@@ -312,6 +320,7 @@ static void face(dir_t d, state_t next) {
 	}
 	float angle = diff == 1 ? 90.0f : (diff == 3 ? -90.0f : 180.0f);
 	motion_turn(angle, AUTO_TURN_SPEED, AUTO_TURN_ACCEL);
+	ahead_frames = 0;   /* 向きが変わるので、走っている間に見た結果は使えない */
 	state = ST_TURN;
 }
 
@@ -329,6 +338,26 @@ static void look(dir_t d) {
 	}
 }
 
+/*
+ * 今の向きへ、止まらずに続けて進める区画の数。速い走り方のときだけ 2 以上になる。
+ * 通ったことがあって、次もまっすぐ進む区画（道順は、直前の plan() の maze_flood() の結果）は、止まらずに抜ける。
+ */
+static int straight_run(void) {
+	cell_t c = maze_neighbor(pos, heading);
+	int n = 1;
+	if (!fast || AUTO_ROBOT_COUNT > 1 || !maze_visited(c)) {
+		return 1;
+	}
+	while (maze_next_dir(c, heading) == (int)heading && maze_open(c, heading)) {
+		c = maze_neighbor(c, heading);
+		if (!maze_visited(c) || maze_avoided(c)) {
+			break;
+		}
+		n++;
+	}
+	return n;
+}
+
 static void start_state(state_t s) {
 	switch (s) {
 	case ST_MOVE: {
@@ -340,7 +369,10 @@ static void start_state(state_t s) {
 		}
 		next_cell = n;
 		recentered = 0;
-		motion_straight(CELL_MM, AUTO_SPEED, 0, AUTO_ACCEL, 1);
+		run_cells = straight_run();
+		run_done = 0;
+		motion_straight(CELL_MM * (float)run_cells, fast ? FAST_SPEED : AUTO_SPEED, 0, AUTO_ACCEL, 1);
+		ahead_frames = ahead_near = 0;
 		move_from = motion_distance();
 		side_read = 0;
 		break;
@@ -365,6 +397,7 @@ static void start_state(state_t s) {
 		return;
 	case ST_SEARCH_LOOK:
 		search_hits = 0;
+		look_frames = 0;
 		search_step = 0;
 		search_angle0 = motion_angle();
 		t0 = time_ms();
@@ -905,9 +938,22 @@ void auto_loop(void) {
 			sense_sides();
 			side_read = 1;
 		}
+		if (fast && motion_distance() - move_from >= FAST_AHEAD_FROM_MM) {
+			link_ball_t b;
+			if (link_ball(&b) && b.seq != look_seq) {
+				look_seq = b.seq;
+				ahead_frames++;
+				ahead_near += b.found && b.cm < FAST_AHEAD_CM;
+			}
+		}
+		/* 止まらずに抜ける区画の中央を過ぎた（続けて進む区画は、どれも通ったことがあるので、横の壁は読み直さない） */
+		if (run_done < run_cells - 1 && motion_distance() - move_from >= CELL_MM * (float)(run_done + 1)) {
+			run_done++;
+			pos = next_cell;
+			next_cell = maze_neighbor(pos, heading);
+		}
 		if (!motion_is_busy()) {
-			pos = maze_neighbor(pos, heading);
-			next_cell = pos;
+			pos = next_cell;
 			t0 = now;
 			state = ST_SETTLE;
 		}
@@ -936,7 +982,7 @@ void auto_loop(void) {
 	}
 
 	case ST_SETTLE:
-		if (now - t0 >= AUTO_SETTLE_MS) {
+		if (now - t0 >= (fast ? FAST_SETTLE_MS : AUTO_SETTLE_MS)) {
 			sense_front();
 			state = ST_PLAN;
 			if (AUTO_ALIGN && known_wall(heading)) {
@@ -966,7 +1012,7 @@ void auto_loop(void) {
 	case ST_PULL: {
 		/* 揺らす向き（始めの向きから [deg]、左が +）。最後は始めの向きに戻す */
 		static const float swing[] = { AUTO_PULL_DEG, -AUTO_PULL_DEG, AUTO_PULL_DEG, 0.0f };
-		const int swings = (int)(sizeof(swing) / sizeof(swing[0]));
+		const int swings = AUTO_PULL_DEG > 0.0f ? (int)(sizeof(swing) / sizeof(swing[0])) : 0;
 		if (motion_is_busy()) {
 			t0 = now;
 			break;
@@ -1346,7 +1392,33 @@ void auto_loop(void) {
 			t0 = now;
 			break;
 		}
-		if (search_step < 2) {
+		if (search_step < 2 && fast) {
+			uint32_t settle = ahead_frames > 0 && search_step == 0 ? FAST_LOOK_SETTLE_MS : FAST_LOOK_TURNED_MS;
+			if (now - t0 < settle) {
+				look_seq = got ? b.seq : look_seq;
+				break;
+			}
+			if (got && b.seq != look_seq) {
+				look_seq = b.seq;
+				look_frames++;
+				search_hits += front_ball_seen(&b) && in_front_cell(&b, motion_angle() - search_angle0);
+			}
+			if (search_hits < AUTO_SEARCH_HITS && look_frames < FAST_LOOK_FRAMES && now - t0 < settle + FAST_LOOK_MAX_MS) {
+				break;
+			}
+			if (search_step == 0 && search_hits < AUTO_SEARCH_HITS && !(ahead_frames >= FAST_AHEAD_FRAMES && ahead_near == 0)) {
+				search_hits = 0;
+				look_frames = 0;
+				search_step = 1;
+				motion_turn(-AUTO_SEARCH_TURN_DEG, AUTO_TURN_SPEED, AUTO_TURN_ACCEL);
+				t0 = now;
+				break;
+			}
+			if (search_step == 1) {
+				motion_turn(search_angle0 - motion_angle(), AUTO_TURN_SPEED, AUTO_TURN_ACCEL);
+			}
+			search_step = 2;
+		} else if (search_step < 2) {
 			if (now - t0 < AUTO_SCAN_SETTLE_MS) {
 				break;
 			}
@@ -1442,7 +1514,7 @@ static void practice_record(uint32_t now) {
 
 static void practice_report(void) {
 	int b = ball_count - 1;   /* 探すときは、最後に見つけたボール */
-	printf("practice ball=(%d,%d) state=%d retry=%d given_up=%d\r\n", b < 0 ? -1 : balls[b].x, b < 0 ? -1 : balls[b].y,
+	printf("practice fast=%d ball=(%d,%d) state=%d retry=%d given_up=%d\r\n", fast, b < 0 ? -1 : balls[b].x, b < 0 ? -1 : balls[b].y,
 			(int)state, catch_retries, catch_given_up);
 	printf("prec,ms,state,x,y,dir,fl,fr,ball,deg,cm,size,aim_mm,aim_deg10\r\n");
 	for (int i = practice_n > PRACTICE_RECORD_COUNT ? practice_n - PRACTICE_RECORD_COUNT : 0; i < practice_n; i++) {
@@ -1489,6 +1561,7 @@ void auto_practice_update(uint32_t now, int pressed) {
 	} else if (pressed) {
 		if (practice_start == 1) {
 			practice_start = 2;
+			fast = pressed == SWITCH_S5;
 		}
 	} else if (practice_start == 2) {
 		practice_start = 3;
