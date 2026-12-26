@@ -20,3 +20,5 @@ test/test_auto_search46
 test/test_auto_search168
 test/test_auto_search168_fast
 test/test_auto_search46_fast
+test/test_auto_search46_multi
+test/test_auto_search168_multi

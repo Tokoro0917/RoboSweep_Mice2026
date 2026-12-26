@@ -21,7 +21,9 @@
 #include "sim_maze.h"
 #include "drv_switch.h"
 
+#ifndef TRIALS
 #define TRIALS 300
+#endif
 #ifndef TEST_SWITCH
 #define TEST_SWITCH SWITCH_S6   /* S5 = 速い走り方 */
 #endif
@@ -81,7 +83,8 @@ int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; if (arm_catched
 int arm_look(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; return 1; }
 int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; drop_ball(); return 1; }
 static void report_throw(void);
-int arm_throw(void) { if (!arm_start(ARM_THROW, 1500)) return 0; scanning = 0; if (!holding) empty_throw++; holding = 0; held_init = held_extra = -1; if (!throw_ok()) { bad_throw++; report_throw(); } return 1; }
+static void after_throw_slip(void);
+int arm_throw(void) { if (!arm_start(ARM_THROW, 1500)) return 0; scanning = 0; if (!holding) empty_throw++; holding = 0; held_init = held_extra = -1; if (!throw_ok()) { bad_throw++; report_throw(); } after_throw_slip(); return 1; }
 static int homed;
 static uint32_t arm_until_home;
 int arm_home(void) { if (!arm_start(ARM_HOME, 1500)) return 0; scanning = 0; drop_ball(); if (!homed) arm_until_home = arm_until; homed = 1; return 1; }
@@ -213,6 +216,14 @@ static int link_ball_now(link_ball_t *out) {
 #define TEST_SLIP_DEG 0
 #define TEST_SLIP_MM 0
 #endif
+/* 投げた反動の滑り: 向き ±TEST_THROW_SLIP_DEG、前後 ±TEST_THROW_SLIP_MM */
+#ifndef TEST_THROW_SLIP_DEG
+#define TEST_THROW_SLIP_DEG 0
+#define TEST_THROW_SLIP_MM 0
+#endif
+static void slip(double deg, double mm);
+static uint32_t first_throw;   /* 1 個目を投げた時刻 */
+static int left_total;         /* 見つけられずに終わったボール */
 /* ---- 機体の位置（フィールドの座標 [mm]） ---- */
 static double base_x, base_y, base_deg;   /* 計算の原点が、本当はどこにあるか */
 static void field_pose(void) {
@@ -230,6 +241,11 @@ static void slip(double deg, double mm) {
 	base_y = fy + dx * sin(r) + dy * cos(r) + mm * sin(fdeg * M_PI / 180.0 + r);
 	base_deg += deg;
 	field_pose();
+}
+static void after_throw_slip(void) {
+	if (!first_throw) first_throw = now_ms;
+	if (TEST_THROW_SLIP_DEG > 0)
+		slip(((rand() % 2001) / 1000.0 - 1.0) * TEST_THROW_SLIP_DEG, ((rand() % 2001) / 1000.0 - 1.0) * TEST_THROW_SLIP_MM);
 }
 static int cur_cell_x(void);
 static int cur_cell_y(void);
@@ -552,6 +568,7 @@ static int64_t carry_ms;   /* つかんでから投げるまでの時間 */
 static uint32_t catch_at;
 static uint32_t longest_ms;   /* いちばん長くかかった時間 */
 static int over_5min;
+static int64_t all_ms;   /* 全部の区画を見終わるまで */
 static int true_dist(int ax, int ay, int bx, int by, int skip_x, int skip_y, int path[][2], int *plen);
 
 static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
@@ -565,7 +582,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	sim_open(AUTO_START_X, AUTO_START_Y, (AUTO_START_DIR + 2) & 3);   /* 後ろが内側なら通れるようにする（見ていない側） */
 #endif
 	reset_sim();
-	catch_at = 0;
+	catch_at = first_throw = 0;
 #if PRACTICE_SEARCH
 	caught[0] = 1;   /* AUTO_BALLS のボールは置かない（TEST_EXTRA_BALLS を探す） */
 #endif
@@ -613,8 +630,9 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 			slip_pending = 0;
 			slipped = 1;
 			field_pose();
-			slip_open = 1;
-			for (int k = 0; k < 4; k++) if (twall(cur_cell_x(), cur_cell_y(), k)) slip_open = 0;
+			int open = 1;
+			for (int k = 0; k < 4; k++) if (twall(cur_cell_x(), cur_cell_y(), k)) open = 0;
+			slip_open |= open;
 			slip_cell = auto_cell();
 			slip(((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_DEG, ((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_MM);
 		}
@@ -697,13 +715,20 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 #if AUTO_PRACTICE
 	/* 練習: つかんだボールを、投げずに持ったまま止まる */
 	if (PRACTICE_SEARCH) {
-		if (auto_throw_count() != 1 || holding) { FAIL("迷路 %u: 投げた数が %d", seed, auto_throw_count()); return; }
-		if (!extra_caught[0]) { FAIL("迷路 %u: 探したボールをつかんでいない", seed); return; }
-		carry_ms += now_ms - catch_at;
-		if (now_ms - GATE_OPEN_MS > longest_ms) longest_ms = now_ms - GATE_OPEN_MS;
-		if (now_ms - GATE_OPEN_MS > 5 * 60 * 1000) over_5min++;
+		int got = 0;
+		for (int i = 0; i < extra_n; i++) got += extra_caught[i];
+		if (auto_throw_count() != got || got < 1 || holding) { FAIL("迷路 %u: 投げた数が %d（つかんだ数 %d）", seed, auto_throw_count(), got); return; }
+		if (extra_n == 1 && !extra_caught[0]) { FAIL("迷路 %u: 探したボールをつかんでいない", seed); return; }
+		left_total += extra_n - got;
+		extra_got += got;
+		extra_total += extra_n;
+		/* 時間は、1 個目を投げるまでで比べる */
+		carry_ms += first_throw - catch_at;
+		if (first_throw - GATE_OPEN_MS > longest_ms) longest_ms = first_throw - GATE_OPEN_MS;
+		if (first_throw - GATE_OPEN_MS > 5 * 60 * 1000) over_5min++;
+		all_ms += now_ms - GATE_OPEN_MS;
 		(*done)++;
-		*total_ms += now_ms - GATE_OPEN_MS;
+		*total_ms += first_throw - GATE_OPEN_MS;
 		return;
 	}
 	if (PRACTICE_THROW_X < 0 && TEST_CATCH_FAIL_PCT == 0 && !holding) { FAIL("迷路 %u: ボールを持っていない", seed); return; }
@@ -755,6 +780,7 @@ int main(void) {
 	if (open_total) printf("\n  壁のない区画でつかんで滑り、直せないまま当たったかずれた: %d", open_total);
 	if (open_total * 100 > TRIALS) FAIL("壁のない区画で滑ったあとの失敗が 1%% を超えた（%d）", open_total);
 	if (done && carry_ms) printf("\n  つかんでから投げ終わるまで: 平均 %.1f 秒", (double)carry_ms / done / 1000.0);
+	if (all_ms) printf("\n  全部の区画を見て終わるまで: 平均 %.0f 秒、見つけられなかったボール %d 個", (double)all_ms / done / 1000.0, left_total);
 	if (slalom_worst > -1e8) printf("\n  スラロームで、壁や柱とのすき間: 最小 %.0fmm", -slalom_worst);
 	if (run_ms) printf("\n  車輪に電流を流していた時間: %.0f%%", 100.0 * (double)on_ms / (double)run_ms);
 	printf("\n  つかむときの、吸い口とボールのずれ: 最大 %.1fmm", catch_err);

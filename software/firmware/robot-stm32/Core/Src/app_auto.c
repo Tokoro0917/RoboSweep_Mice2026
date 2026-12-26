@@ -65,7 +65,11 @@ typedef enum {
 	ST_START_FWD,   /* スタート: 区画の中央へ出ている */
 	ST_DONE,
 	ST_STUCK,
+	ST_THROW_END,   /* 投げ終わって、壁に当てるために腕を上げている */
 } state_t;
+
+/* 投げたあと、壁に当てて合わせてから次へ進む。1 個だけ投げて終わる練習（flash-catch）ではしない */
+#define THROW_TOUCH     (AUTO_ALIGN && (!AUTO_PRACTICE || PRACTICE_SEARCH))
 
 /* 何を目指しているか */
 typedef enum {
@@ -135,6 +139,7 @@ static int align_back;        /* 1 = 後ろの壁に当てる */
 static float align_push;      /* 当てるために進んだ距離 */
 static int recentered;        /* 今の区画で、もう位置合わせをした（または、する壁がない） */
 static int align_next;        /* 位置合わせのあと、次に向いて合わせる向き（-1 = なし） */
+static state_t align_then;    /* 位置合わせが全部終わったあとにすること（いつもは ST_PLAN） */
 static int aim_search;        /* 見えないときに探した向きの数 */
 static float aim_fwd, aim_left;   /* 車軸から見たボールの位置の合計（aim_n で割ると平均） */
 static int aim_n;
@@ -187,6 +192,11 @@ void auto_init(void) {
 	}
 	next_cell = pos;
 	aligned = AUTO_ALIGN ? 0 : ALIGNED_BOTH;
+	align_then = ST_PLAN;
+	ahead_frames = ahead_near = 0;   /* 前の走行の分を使わない */
+	recentered = 0;
+	align_back = 0;
+	throw_ahead = 0.0f;
 	temp_avoid_on = 0;
 	retry_at = 0;
 	catch_tries = 0;
@@ -693,14 +703,13 @@ static void next_ball(void) {
 	}
 	if (left == 0) {
 #if AUTO_PRACTICE && PRACTICE_SEARCH
-		if (throws == 0) {
-			goal = GOAL_SEARCH;
-			search_armed = 0;
-			state = ST_SEARCH_ARM;
-			return;
-		}
-#endif
+		/* 投げたあとも、続けて次のボールを探す。見ていない区画がなくなったら終わる（plan_search()） */
+		goal = GOAL_SEARCH;
+		search_armed = 0;
+		state = ST_SEARCH_ARM;
+#else
 		state = ST_DONE;
+#endif
 		return;
 	}
 	if (pick_ball()) {
@@ -733,6 +742,36 @@ static void next_ball(void) {
 		return;
 	}
 	state = ST_STUCK;   /* 残っているボールに行けない */
+}
+
+/*
+ * 投げ終わって、腕を上げたあと。投げる反動でずれているので、壁に当てて合わせてから次へ進む。
+ * 投げる向きの先には、必ず相手陣地との壁がある。前へ進んで投げたときは、もう先の区画に入っているので、
+ * 下がらずに、そのまま前の壁に当てる。横の壁も分かっていれば、続けて当てる（recenter()）。
+ */
+static void after_throw(void) {
+	if (throw_ahead > 0.0f) {
+		pos = next_cell;   /* 先の区画（throw_step 1 で入れた） */
+		throw_ahead = 0.0f;
+		maze_mark_visited(pos);
+	}
+	aligned = 0;
+	ahead_frames = ahead_near = 0;
+#if AUTO_SCAN_ENABLE && !AUTO_PRACTICE
+	state_t then = ST_SCAN_ARM;
+#else
+	next_ball();
+	if (state != ST_SEARCH_ARM && state != ST_PLAN) {
+		return;   /* もうすることがない */
+	}
+	state_t then = state;
+#endif
+	recenter();
+	if (state == ST_PLAN) {
+		state = then;   /* 当てる壁がない */
+	} else {
+		align_then = then;
+	}
 }
 
 static void plan_goal(void);
@@ -790,7 +829,7 @@ static void plan_search(void) {
 	maze_flood(goals, n);
 	int d = maze_next_dir(pos, heading);
 	if (d < 0) {
-		state = ST_STUCK;   /* 行ける区画を全部見たが、ボールがない */
+		state = throws > 0 ? ST_DONE : ST_STUCK;   /* 行ける区画を全部見た。STUCK = ボールが 1 個もなかった */
 		return;
 	}
 	cell_t to = maze_neighbor(pos, (dir_t)d);
@@ -1219,6 +1258,10 @@ void auto_loop(void) {
 	case ST_THROW_READY:
 		if (motion_is_busy()) {
 			throw_at = now;
+			if (throw_step == 1 && !side_read && motion_distance() - move_from >= WALL_SIDE_READ_MM) {
+				sense_sides();   /* 投げたあと、先の区画の横の壁でも合わせられるように */
+				side_read = 1;
+			}
 			break;
 		}
 		if (throw_step == 0) {
@@ -1239,6 +1282,9 @@ void auto_loop(void) {
 				throw_ahead = AUTO_THROW_AHEAD_MM;
 				if (AUTO_ALIGN && maze_known(n, heading) && maze_wall(n, heading)) {
 					/* 先の壁に当ててから、投げる位置まで下がる（前後に壁のない区画でつかんだときの、前後のずれも直る） */
+					next_cell = n;
+					side_read = 0;
+					move_from = motion_distance();
 					motion_straight(CELL_MM - 40.0f, AUTO_SPEED, 0, AUTO_ACCEL, 0);
 					throw_step = 1;
 				} else {
@@ -1267,6 +1313,14 @@ void auto_loop(void) {
 		break;
 
 	case ST_THROW:
+		if (THROW_TOUCH && !arm_is_busy() && !motion_is_busy() && (throw_ahead == 0.0f || !same(next_cell, pos))) {
+			if (arm_scan()) {   /* 腕を上げて（ファンも止まる）、壁に当てられるようにする */
+				throws++;
+				ball_done[ball_index] = 1;
+				state = ST_THROW_END;
+			}
+			break;
+		}
 		if (!arm_is_busy() && throw_ahead > 0.0f) {
 			motion_straight(-throw_ahead, AUTO_SPEED, 0, AUTO_ACCEL, 0);   /* 区画の中央へ戻る */
 			throw_ahead = 0.0f;
@@ -1283,6 +1337,12 @@ void auto_loop(void) {
 				state = ST_HOME;
 			}
 #endif
+		}
+		break;
+
+	case ST_THROW_END:
+		if (!arm_is_busy()) {
+			after_throw();
 		}
 		break;
 
@@ -1405,7 +1465,8 @@ void auto_loop(void) {
 			align_next = -1;
 			face((dir_t)d, ST_ALIGN_START);
 		} else {
-			state = ST_PLAN;
+			state = align_then;
+			align_then = ST_PLAN;
 		}
 		break;
 	}
