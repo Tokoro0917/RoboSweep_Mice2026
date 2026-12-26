@@ -58,29 +58,44 @@ static const step_t SEQ_WIGGLE[] = {
 	{ ACT_END, 0, 0, 0 },
 };
 
+/* ホームへ戻る手順（SEQ_HOME と、投げてからホームへ戻る SEQ_THROW_HOME で使う） */
+#define HOME_STEPS \
+	{ ACT_TORQUE_ON, 0, 0, 0 }, \
+	/* 先に腕だけを動かす（吸着ユニットを回すのは、腕が上がってから） */ \
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_HOME_PHI), ARM_HOME_TIME }, \
+	{ ACT_WAIT, ARM_HOME_FIRST_WAIT_MS, 0, 0 }, \
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_HOME_PSI), ARM_HOME_TIME }, \
+	{ ACT_FAN, 0, 0, 0 }, \
+	{ ACT_WAIT, ARM_HOME_WAIT_MS, 0, 0 }
+
+/* 投げる手順 */
+#define THROW_STEPS \
+	{ ACT_TORQUE_ON, 0, 0, 0 }, \
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_READY_PSI), ARM_THROW_READY_TIME }, \
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_READY_PHI), ARM_THROW_READY_TIME }, \
+	{ ACT_WAIT, ARM_THROW_READY_WAIT_MS, 0, 0 }, \
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_PSI), ARM_THROW_TIME }, \
+	{ ACT_WAIT, ARM_THROW_UPPER_WAIT_MS, 0, 0 }, \
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_PHI), ARM_THROW_TIME }, \
+	/* 根元を振っている途中でファンを切って、ボールを離す */ \
+	{ ACT_WAIT, ARM_THROW_FAN_OFF_MS, 0, 0 }, \
+	{ ACT_FAN, 0, 0, 0 }, \
+	{ ACT_WAIT, ARM_THROW_END_WAIT_MS - ARM_THROW_FAN_OFF_MS, 0, 0 }
+
 static const step_t SEQ_HOME[] = {
-	{ ACT_TORQUE_ON, 0, 0, 0 },
-	/* 先に腕だけを動かす（吸着ユニットを回すのは、腕が上がってから） */
-	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_HOME_PHI), ARM_HOME_TIME },
-	{ ACT_WAIT, ARM_HOME_FIRST_WAIT_MS, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_HOME_PSI), ARM_HOME_TIME },
-	{ ACT_FAN, 0, 0, 0 },
-	{ ACT_WAIT, ARM_HOME_WAIT_MS, 0, 0 },
+	HOME_STEPS,
 	{ ACT_END, 0, 0, 0 },
 };
 
 static const step_t SEQ_THROW[] = {
-	{ ACT_TORQUE_ON, 0, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_READY_PSI), ARM_THROW_READY_TIME },
-	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_READY_PHI), ARM_THROW_READY_TIME },
-	{ ACT_WAIT, ARM_THROW_READY_WAIT_MS, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_THROW_PSI), ARM_THROW_TIME },
-	{ ACT_WAIT, ARM_THROW_UPPER_WAIT_MS, 0, 0 },
-	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_THROW_PHI), ARM_THROW_TIME },
-	/* 根元を振っている途中でファンを切って、ボールを離す */
-	{ ACT_WAIT, ARM_THROW_FAN_OFF_MS, 0, 0 },
-	{ ACT_FAN, 0, 0, 0 },
-	{ ACT_WAIT, ARM_THROW_END_WAIT_MS - ARM_THROW_FAN_OFF_MS, 0, 0 },
+	THROW_STEPS,
+	{ ACT_END, 0, 0, 0 },
+};
+
+/* 投げてからホームへ戻る（リモコンの L） */
+static const step_t SEQ_THROW_HOME[] = {
+	THROW_STEPS,
+	HOME_STEPS,
 	{ ACT_END, 0, 0, 0 },
 };
 
@@ -129,7 +144,7 @@ static int16_t clamp_angle(int v) {
 
 /* 決まった動作の角度のうち、サーボが動ける範囲の外にあるものの数（起動のときに確かめる） */
 int arm_out_of_range(void) {
-	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN, SEQ_LOOK, SEQ_WIGGLE };
+	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN, SEQ_LOOK, SEQ_WIGGLE, SEQ_THROW_HOME };
 	int n = 0;
 	for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		for (const step_t *s = all[i]; s->action != ACT_END; s++) {
@@ -167,6 +182,7 @@ static int start(const step_t *s) {
 int arm_catch(void) { return start(SEQ_CATCH); }
 int arm_home(void)  { return start(SEQ_HOME); }
 int arm_throw(void) { return start(SEQ_THROW); }
+int arm_throw_home(void) { return start(SEQ_THROW_HOME); }
 int arm_look(void) { return start(SEQ_LOOK); }
 int arm_carry(void) { return start(SEQ_CARRY); }
 int arm_scan(void) { return start(SEQ_SCAN); }

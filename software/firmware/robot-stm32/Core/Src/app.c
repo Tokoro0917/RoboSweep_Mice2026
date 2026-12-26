@@ -115,7 +115,7 @@ static void remote_control(uint8_t b) {
 		switch (b) {
 		case LINK_BTN_F:    arm_catch(); break;
 		case LINK_BTN_R:    arm_home(); break;
-		case LINK_BTN_L:    arm_throw(); break;
+		case LINK_BTN_L:    arm_throw_home(); break;   /* 投げてから、ホームへ戻る */
 		case LINK_BTN_BACK: arm_wiggle(); break;   /* つかむ姿勢のとき、腕を上げ下げして吸い付きやすくする */
 		default: break;
 		}

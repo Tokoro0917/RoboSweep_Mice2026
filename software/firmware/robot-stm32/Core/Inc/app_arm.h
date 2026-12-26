@@ -17,6 +17,7 @@ void arm_update(void);
 int arm_catch(void);   /* 下ろしてつかむ → ファン ON */
 int arm_home(void);    /* ホームポジション → ファン OFF */
 int arm_throw(void);   /* 投げる */
+int arm_throw_home(void);   /* 投げてから、ホームポジションへ戻る（ファン OFF） */
 int arm_scan(void);    /* ファンを止め、腕を上げて見回す姿勢にする（カメラが前を向く） */
 int arm_look(void);    /* ボールを持ったまま（ファンはそのまま）見回す姿勢にする（つかめたかをカメラで確かめる） */
 int arm_carry(void);   /* つかんだまま「構える」姿勢へ持ち上げる（ファンは ON のまま） */
