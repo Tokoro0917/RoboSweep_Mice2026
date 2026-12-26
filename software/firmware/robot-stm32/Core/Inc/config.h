@@ -158,8 +158,7 @@
 #define REMOTE_TURN_SPEED       200.0f  /* deg/s */
 #define REMOTE_TURN_ACCEL       1000.0f /* deg/s^2 */
 #define REMOTE_WALL_CONTROL     1       /* 前進中に横の壁で補正する */
-#define REMOTE_IDLE_LOCK_MS     500     /* 走るボタンを離してから、一瞬励磁をかけるまで [ms]（勢いで転がる車輪を止める） */
-#define REMOTE_LOCK_MS          150     /* そのとき励磁をかけておく時間 [ms] */
+#define REMOTE_HOLD_MS          150     /* 走るボタンを離して止まってから、励磁を切るまで [ms]（勢いで動かないように） */
 
 /* カメラの結果がこれより古ければ使わない [ms] */
 #define BALL_TIMEOUT_MS         300

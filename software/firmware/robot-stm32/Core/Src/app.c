@@ -122,25 +122,19 @@ static void remote_control(uint8_t b) {
 	}
 	prev_buttons = b;
 
-	/* 走行のボタンを離して止まったら、励磁を切る。
-	 * 最後に走行のボタンを離してから REMOTE_IDLE_LOCK_MS 経ったら、REMOTE_LOCK_MS だけ励磁をかけて、
-	 * 勢いで転がっている車輪を止める */
-	static uint32_t last_drive_ms = 0;
-	static uint32_t lock_until = 0;
-	static int lock_done = 1;
-	uint32_t now = time_ms();
-	if (is_drive(b)) {
-		last_drive_ms = now;
-		lock_done = 0;
-	} else if (motion_is_stopped()) {
-		if (!lock_done && now - last_drive_ms >= REMOTE_IDLE_LOCK_MS) {
-			lock_done = 1;
-			lock_until = now + REMOTE_LOCK_MS;
-			stepper_enable();
-		}
-		if (stepper_is_enabled() && (int32_t)(now - lock_until) >= 0) {
+	/* 走行のボタンを離して止まったら、REMOTE_HOLD_MS だけ励磁を続けてから切る
+	 * （すぐ切ると、機体の勢いで車輪が回ってしまう） */
+	static uint32_t stopped_since = 0;
+	static int stopped = 0;
+	if (!is_drive(b) && motion_is_stopped() && stepper_is_enabled()) {
+		if (!stopped) {
+			stopped = 1;
+			stopped_since = time_ms();
+		} else if (time_ms() - stopped_since >= REMOTE_HOLD_MS) {
 			stepper_disable();
 		}
+	} else {
+		stopped = 0;
 	}
 }
 #endif
