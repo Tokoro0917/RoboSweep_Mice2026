@@ -116,15 +116,31 @@ static void remote_control(uint8_t b) {
 		case LINK_BTN_F:    arm_catch(); break;
 		case LINK_BTN_R:    arm_home(); break;
 		case LINK_BTN_L:    arm_throw(); break;
-		case LINK_BTN_BACK: fan_set(!fan_is_on()); break;
+		case LINK_BTN_BACK: arm_wiggle(); break;   /* つかむ姿勢のとき、腕を上げ下げして吸い付きやすくする */
 		default: break;
 		}
 	}
 	prev_buttons = b;
 
-	/* 走行のボタンを離して止まったら、励磁を切る */
-	if (!is_drive(b) && motion_is_stopped() && stepper_is_enabled()) {
-		stepper_disable();
+	/* 走行のボタンを離して止まったら、励磁を切る。
+	 * 最後に走行のボタンを離してから REMOTE_IDLE_LOCK_MS 経ったら、REMOTE_LOCK_MS だけ励磁をかけて、
+	 * 勢いで転がっている車輪を止める */
+	static uint32_t last_drive_ms = 0;
+	static uint32_t lock_until = 0;
+	static int lock_done = 1;
+	uint32_t now = time_ms();
+	if (is_drive(b)) {
+		last_drive_ms = now;
+		lock_done = 0;
+	} else if (motion_is_stopped()) {
+		if (!lock_done && now - last_drive_ms >= REMOTE_IDLE_LOCK_MS) {
+			lock_done = 1;
+			lock_until = now + REMOTE_LOCK_MS;
+			stepper_enable();
+		}
+		if (stepper_is_enabled() && (int32_t)(now - lock_until) >= 0) {
+			stepper_disable();
+		}
 	}
 }
 #endif

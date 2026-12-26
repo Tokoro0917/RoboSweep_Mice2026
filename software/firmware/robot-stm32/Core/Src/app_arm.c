@@ -39,6 +39,25 @@ static const step_t SEQ_CATCH[] = {
 	{ ACT_END, 0, 0, 0 },
 };
 
+/* つかむ姿勢のまま、腕を少し上げ下げしてボールを吸い付きやすくする（ファン ON）。
+ * つかむ姿勢より下へは下げない（床・ボールに当たらない範囲は CAD で確かめた、つかむ姿勢まで） */
+#define WIGGLE_UP    { ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CATCH_PHI + ARM_WIGGLE_PHI), ARM_WIGGLE_TIME }, \
+                     { ACT_WAIT, ARM_WIGGLE_WAIT_MS, 0, 0 }
+#define WIGGLE_DOWN  { ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CATCH_PHI), ARM_WIGGLE_TIME }, \
+                     { ACT_WAIT, ARM_WIGGLE_WAIT_MS, 0, 0 }
+static const step_t SEQ_WIGGLE[] = {
+	{ ACT_TORQUE_ON, 0, 0, 0 },
+	{ ACT_FAN, 1, 0, 0 },
+	{ ACT_MOVE, SERVO_ID_UPPER, UPPER(ARM_CATCH_PSI), ARM_WIGGLE_TIME },
+	WIGGLE_UP, WIGGLE_DOWN,
+	WIGGLE_UP, WIGGLE_DOWN,
+	WIGGLE_UP, WIGGLE_DOWN,
+	/* 最後は少し持ち上げた状態で止める */
+	{ ACT_MOVE, SERVO_ID_LOWER, LOWER(ARM_CATCH_PHI + ARM_WIGGLE_END_PHI), ARM_WIGGLE_TIME },
+	{ ACT_WAIT, ARM_CATCH_SUCK_MS, 0, 0 },   /* 吸い付くまで待つ */
+	{ ACT_END, 0, 0, 0 },
+};
+
 static const step_t SEQ_HOME[] = {
 	{ ACT_TORQUE_ON, 0, 0, 0 },
 	/* 先に腕だけを動かす（吸着ユニットを回すのは、腕が上がってから） */
@@ -110,7 +129,7 @@ static int16_t clamp_angle(int v) {
 
 /* 決まった動作の角度のうち、サーボが動ける範囲の外にあるものの数（起動のときに確かめる） */
 int arm_out_of_range(void) {
-	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN, SEQ_LOOK };
+	const step_t *all[] = { SEQ_CATCH, SEQ_HOME, SEQ_THROW, SEQ_CARRY, SEQ_SCAN, SEQ_LOOK, SEQ_WIGGLE };
 	int n = 0;
 	for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		for (const step_t *s = all[i]; s->action != ACT_END; s++) {
@@ -132,6 +151,8 @@ void arm_init(void) {
 	seq = NULL;
 }
 
+static int at_catch = 0;   /* 最後に終わった動作が、つかむ・上げ下げ（腕がつかむ姿勢にある） */
+
 static int start(const step_t *s) {
 	if (seq != NULL) {
 		return 0;
@@ -139,6 +160,7 @@ static int start(const step_t *s) {
 	seq = s;
 	step_index = 0;
 	waiting = 0;
+	at_catch = 0;
 	return 1;
 }
 
@@ -148,6 +170,14 @@ int arm_throw(void) { return start(SEQ_THROW); }
 int arm_look(void) { return start(SEQ_LOOK); }
 int arm_carry(void) { return start(SEQ_CARRY); }
 int arm_scan(void) { return start(SEQ_SCAN); }
+
+int arm_wiggle(void) {
+	/* つかむ姿勢でないときは動かさない（構えを通らずに下ろすと、吸着ユニットの縁がボールを横から押す） */
+	if (!at_catch) {
+		return 0;
+	}
+	return start(SEQ_WIGGLE);
+}
 
 int arm_is_busy(void) {
 	return seq != NULL;
@@ -182,6 +212,7 @@ void arm_update(void) {
 			fan_set(s->a);
 			break;
 		case ACT_END:
+			at_catch = (seq == SEQ_CATCH || seq == SEQ_WIGGLE);
 			seq = NULL;
 			return;
 		}

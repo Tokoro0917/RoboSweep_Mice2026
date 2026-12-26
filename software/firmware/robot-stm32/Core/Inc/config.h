@@ -158,6 +158,8 @@
 #define REMOTE_TURN_SPEED       200.0f  /* deg/s */
 #define REMOTE_TURN_ACCEL       1000.0f /* deg/s^2 */
 #define REMOTE_WALL_CONTROL     1       /* 前進中に横の壁で補正する */
+#define REMOTE_IDLE_LOCK_MS     500     /* 走るボタンを離してから、一瞬励磁をかけるまで [ms]（勢いで転がる車輪を止める） */
+#define REMOTE_LOCK_MS          150     /* そのとき励磁をかけておく時間 [ms] */
 
 /* カメラの結果がこれより古ければ使わない [ms] */
 #define BALL_TIMEOUT_MS         300
@@ -395,6 +397,11 @@
 #define ARM_CATCH_TIME          50
 #define ARM_CATCH_WAIT_MS       1000
 #define ARM_CATCH_SUCK_MS       1000  /* ファンを回してから、吸い付くのを待つ時間。ないと、吸い付く前に持ち上げてしまう（2026-12-25 実機） */
+/* 上げ下げ（リモコンの Back）: つかむ姿勢から腕を ARM_WIGGLE_PHI 上げて戻す、を 3 回 */
+#define ARM_WIGGLE_PHI          80    /* 8° 上げる */
+#define ARM_WIGGLE_TIME         15    /* 動く時間 x10ms */
+#define ARM_WIGGLE_WAIT_MS      200
+#define ARM_WIGGLE_END_PHI      40    /* 最後に、つかむ姿勢から 4° 持ち上げた状態で止める */
 
 /* ホーム（走るとき）: 腕をほぼ真上に立て、吸着ユニットの口を上へ。床から 55mm より下に、機体の外へ出る物がない
  * （その場で回っても壁に当たらない）。先に腕だけをホームの角度へ動かし、待ってから吸着ユニットを回す。ファン OFF */
