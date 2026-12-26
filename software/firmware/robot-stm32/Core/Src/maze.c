@@ -225,6 +225,38 @@ int maze_find_throw_spots(throw_spot_t *out, int max) {
 	return count;
 }
 
+int maze_maybe_throw_spots(throw_spot_t *out, int max) {
+	int count = 0;
+	for (int x = 0; x < MAZE_SIZE; x++) {
+		for (int y = 0; y < MAZE_SIZE; y++) {
+			cell_t a = { (int8_t)x, (int8_t)y };
+			for (int d = 0; d < 4; d++) {
+				cell_t beyond = maze_neighbor(a, (dir_t)d);
+				cell_t from = maze_neighbor(a, DIR_BACK((dir_t)d));
+				if (!maze_in_field(beyond.x, beyond.y) || !maze_in_field(from.x, from.y)
+						|| !maze_is_opponent(beyond) || maze_is_opponent(a) || maze_is_opponent(from)) {
+					continue;
+				}
+				if (!maze_known(a, (dir_t)d) || !maze_wall(a, (dir_t)d) || maze_wall(from, (dir_t)d)) {
+					continue;
+				}
+				if (maze_visited(from) && maze_known(from, (dir_t)d)) {
+					continue;   /* もう分かっている場所（maze_find_throw_spots()） */
+				}
+				if (avoid[from.x][from.y] || avoid[a.x][a.y]) {
+					continue;
+				}
+				if (count < max) {
+					out[count].from = from;
+					out[count].dir = (dir_t)d;
+				}
+				count++;
+			}
+		}
+	}
+	return count;
+}
+
 int maze_throw_search_goals(cell_t here, cell_t *out, int max) {
 	int count = 0;
 	maze_flood(&here, 1);   /* 今いる区画から行ける区画だけを選ぶ */

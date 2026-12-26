@@ -86,8 +86,8 @@ static int slip_pending;
  * 周りに壁が 1 枚もない区画でつかんで滑ると、次に壁に当てるまで直せない。このときの「回るときに当たった」
  * 「投げる位置のずれ」は分けて数え、全体の 1% を超えたら失敗にする
  */
-static int slip_open, open_total;
-int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; if (arm_catched) { arm_catched = 0; slip_pending = 1; } scanning = 0; return 1; }
+static int slip_open, open_total, rub_total;
+int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; if (arm_catched) { arm_catched = 0; slip_pending = 1; } scanning = 1; return 1; }   /* 運ぶ姿勢でも、カメラは前が見える */
 int arm_look(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; return 1; }
 int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; drop_ball(); return 1; }
 static void report_throw(void);
@@ -357,6 +357,7 @@ static void drop_ball(void) {
 }
 
 /* 投げるとき: 区画の中央にいて、前の区画とは壁がなく、その先が相手陣地との壁 */
+static int throw_blocked;
 static int throw_near;    /* 前へ進まずに、区画の中央から投げた回数 */
 static int throw_ok_at(void);
 static int throw_ok(void) {
@@ -367,7 +368,12 @@ static int throw_ok(void) {
 	int ok = throw_ok_at();
 	fx = sx;
 	fy = sy;
-	if (!ok && (ok = throw_ok_at()) && !twall(cur_cell_x(), cur_cell_y(), cur_dir())) throw_near++;
+	if (!ok && (ok = throw_ok_at()) && !twall(cur_cell_x(), cur_cell_y(), cur_dir())) {
+		int nx = cur_cell_x() + DX[cur_dir()], ny = cur_cell_y() + DY[cur_dir()], ball = 0;
+		for (int i = 0; i < extra_n; i++) ball |= !extra_caught[i] && extra_x[i] == nx && extra_y[i] == ny;
+		if (ball) throw_blocked++;   /* 前の区画に別のボールがあり、ほかに投げる場所もない */
+		else throw_near++;
+	}
 	return ok;
 }
 static int throw_ok_at(void) {
@@ -707,6 +713,8 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	/* 滑らせるとき: 壁のない区画でつかむと、次に壁に当てるまで直せないので、浅いこすり（15mm まで）は認める */
 	slalom_worst = fmax(slalom_worst, slalom_hit);
 	if (slalom_hit > 0) FAIL("迷路 %u: スラロームで、壁か柱に %.0fmm めり込んだ", seed, slalom_hit);
+	/* 投げた反動が大きいと、傾いたまま壁まで進んで横へ寄る。そのあと回るときの 15〜20mm のこすりは、数えて 1% まで認める */
+	if (TEST_THROW_SLIP_DEG > 0 && turn_hit > 15 && turn_hit <= 20) { rub_total++; turn_hit = 0; }
 	if (slip_open && (bad_throw || turn_hit > 15)) { open_total++; bad_throw = 0; turn_hit = 0; }
 	if (AUTO_ALIGN && turn_hit > (TEST_SLIP_MM > 0 ? 15 : 0)) FAIL("迷路 %u: 回るときに、角が壁に %.0fmm めり込んだ", seed, turn_hit);
 	if (moved_before_gate) FAIL("迷路 %u: ゲートが開く前に動いた", seed);
@@ -798,8 +806,11 @@ int main(void) {
 	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個（近くで見るとなかったので、あきらめた %d 回）", extra_total, extra_got, rejected_total);
 	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回（うち、つかめていたのに落とした %d 回）、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, dropped_total, given_up_total);
 	if (open_total) printf("\n  壁のない区画でつかんで滑り、直せないまま当たったかずれた: %d", open_total);
+	if (rub_total) printf("\n  投げた反動のあと、回るときに 15〜20mm こすった: %d", rub_total);
+	if (rub_total * 100 > TRIALS) FAIL("投げた反動のあとのこすりが 1%% を超えた（%d）", rub_total);
 	if (open_total * 100 > TRIALS) FAIL("壁のない区画で滑ったあとの失敗が 1%% を超えた（%d）", open_total);
 	if (done && carry_ms) printf("\n  つかんでから投げ終わるまで: 平均 %.1f 秒", (double)carry_ms / done / 1000.0);
+	if (throw_blocked) printf("\n  前の区画に別のボールがあり、壁に近づかずに投げた: %d 回", throw_blocked);
 	if (all_ms) printf("\n  全部の区画を見て終わるまで: 平均 %.0f 秒、見つけられなかったボール %d 個", (double)all_ms / done / 1000.0, left_total);
 	if (slalom_worst > -1e8) printf("\n  スラロームで、壁や柱とのすき間: 最小 %.0fmm", -slalom_worst);
 	if (run_ms) printf("\n  車輪に電流を流していた時間: %.0f%%", 100.0 * (double)on_ms / (double)run_ms);

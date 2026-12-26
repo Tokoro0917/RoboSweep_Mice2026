@@ -102,6 +102,9 @@ int maze_next_dir(cell_t c, dir_t heading);
  */
 int maze_find_throw_spots(throw_spot_t *out, int max);
 
+/* 投げる場所になるかもしれない所（相手陣地との壁は分かっているが、手前の区画か、その間の壁をまだ見ていない）。使い方は上と同じ */
+int maze_maybe_throw_spots(throw_spot_t *out, int max);
+
 /*
  * 投げる場所がまだ見つからないときに、次に見に行く区画を探す。
  * 相手陣地と分かっている区画の隣で、その間の壁がまだ分からない区画と、

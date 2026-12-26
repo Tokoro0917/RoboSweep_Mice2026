@@ -230,6 +230,9 @@
  * 曲がったあとに進みすぎて止まるなら OUT を増やす。どちらも 90 より小さくする
  */
 #define SLALOM_ENABLE           1
+/* 投げる場所: 未知の区画の先にあるかもしれない場所のほうが、（その道のり × 2 + この区画数）が
+ * 知っている場所までより短いときだけ、そちらを試す（行き止まりのことも多いので、少し近いだけでは試さない） */
+#define THROW_UNKNOWN_EXTRA     3
 #define SLALOM_SPEED            250.0f  /* mm/s */
 #define SLALOM_TURN_SPEED       200.0f  /* deg/s。内側の車輪は約 100mm/s になる */
 #define SLALOM_TURN_ACCEL       1800.0f /* deg/s^2 */
