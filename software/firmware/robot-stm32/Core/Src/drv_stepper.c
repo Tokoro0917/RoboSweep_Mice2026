@@ -85,9 +85,17 @@ void stepper_enable(void) {
 		return;
 	}
 	HAL_GPIO_WritePin(MOTOR_ENABLE_GPIO_Port, MOTOR_ENABLE_Pin, GPIO_PIN_SET);
-	HAL_GPIO_WritePin(MD_RESET_GPIO_Port, MD_RESET_Pin, GPIO_PIN_SET);
-	HAL_Delay(3);
-	HAL_GPIO_WritePin(MD_RESET_GPIO_Port, MD_RESET_Pin, GPIO_PIN_RESET);
+	/* リセットは最初の 1 回だけ。電流を切っている間（SLA7073 の Sleep1）も、ドライバは励磁の位置を覚えているので、
+	 * リセットしなければ、入れ直したときに車輪が同じ位置へ戻る */
+	static int was_reset = 0;
+	if (!was_reset) {
+		HAL_GPIO_WritePin(MD_RESET_GPIO_Port, MD_RESET_Pin, GPIO_PIN_SET);
+	}
+	HAL_Delay(3);   /* 電流の基準の電圧が落ち着くのを待つ */
+	if (!was_reset) {
+		HAL_GPIO_WritePin(MD_RESET_GPIO_Port, MD_RESET_Pin, GPIO_PIN_RESET);
+		was_reset = 1;
+	}
 	enabled = 1;
 }
 

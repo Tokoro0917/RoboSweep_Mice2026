@@ -41,6 +41,7 @@
 #include "drv_fan.h"
 #include "drv_link.h"
 #include "drv_led.h"
+#include "drv_switch.h"
 #include "ctl_motion.h"
 #include "app_arm.h"
 #include "app_auto.h"
@@ -59,6 +60,7 @@ void app_init(void) {
 	link_init();
 	console_init();   /* USB シリアルからのコマンド（アームの角度を合わせる） */
 #if ROBOT_MODE == ROBOT_MODE_AUTO
+	switch_init();
 	auto_init();
 #elif EXPLORE_ENABLE
 	app_explore_init();
@@ -169,7 +171,14 @@ static void update_leds(uint32_t now) {
 	led_set(LED_1, (now % 1000) < 500);
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 	switch (auto_status()) {
-	case AUTO_WAIT_GATE: led_set(LED_2, 1); break;
+	case AUTO_WAIT_GATE:
+#if AUTO_PRACTICE
+		/* 押す前: 点灯。動き出すまでの間: 速い点滅。ゲートが開くのを待つ間: ゆっくり点滅 */
+		led_set(LED_2, auto_practice_is_counting() == 0 || (auto_practice_is_counting() == 1 ? (now % 200) < 100 : (now % 1000) < 500));
+#else
+		led_set(LED_2, 1);
+#endif
+		break;
 	case AUTO_RUNNING:   led_set(LED_2, 0); break;
 	case AUTO_DONE:      led_set(LED_2, (now % 200) < 100); break;
 	case AUTO_STUCK:     led_set(LED_2, (now % 1000) < 500); break;
@@ -219,7 +228,8 @@ void app_loop(void) {
 
 #if ROBOT_MODE == ROBOT_MODE_AUTO
 #if AUTO_PRACTICE
-	auto_practice_update(now, link_buttons());
+	/* 練習版は、本体のスイッチだけで始めて、止める。リモコンはリモコン機で使うので、見ない */
+	auto_practice_update(now, switch_pressed(now));
 #endif
 	auto_loop();
 #else

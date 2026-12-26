@@ -37,6 +37,32 @@ static int run_until_done(int limit_ms) {
 	return t;
 }
 
+/* スラローム: 区画の中央から、1 つ先の区画で曲がって、曲がった先の区画の中央で止まる。続けて曲がる場合も見る */
+static void slalom(const char *name, int a, int b) {
+	motion_seg_t p[8];
+	int n = 0;
+	double wx = CELL_MM, wy = a * CELL_MM, deg = 90.0 * a;
+	p[n++] = (motion_seg_t){ 0, CELL_MM - SLALOM_IN_MM, 0 };
+	p[n++] = (motion_seg_t){ a, 0, 0 };
+	if (b != 0) {
+		p[n++] = (motion_seg_t){ 0, CELL_MM - SLALOM_IN_MM - SLALOM_OUT_MM, SLALOM_OUT_MM };
+		p[n++] = (motion_seg_t){ b, 0, 0 };
+		deg += 90.0 * b;
+		wx += (a == b ? -1 : 1) * CELL_MM;
+	}
+	p[n++] = (motion_seg_t){ 0, CELL_MM - SLALOM_OUT_MM, SLALOM_OUT_MM };
+	motion_reset_pose();
+	fake_max_wheel_speed = 0;
+	motion_path(p, n, FAST_SPEED, AUTO_ACCEL);
+	int t = run_until_done(10000);
+	char s[80];
+	snprintf(s, sizeof(s), "%s: x [mm]", name); check(s, motion_pose().x, wx, 4);
+	snprintf(s, sizeof(s), "%s: y [mm]", name); check(s, motion_pose().y, wy, 4);
+	snprintf(s, sizeof(s), "%s: 向き [deg]", name); check(s, motion_pose().theta, deg, 1.0);
+	check("  止まった", motion_is_stopped(), 1, 0);
+	printf("    かかった時間 %d ms、車輪の最高速度 %.0f mm/s\n", t, fake_max_wheel_speed);
+}
+
 int main(void) {
 	motion_init();
 
@@ -151,6 +177,15 @@ int main(void) {
 	run(10);
 	check("補正の上限 [mm/s]",
 			(fake_wheel_speed[STEPPER_RIGHT] - fake_wheel_speed[STEPPER_LEFT]) / 2, WALL_MAX_CORRECTION, 0.01);
+
+	/* --- スラローム --- */
+	motion_stop();
+	run(1000);
+	fake_ir[IR_LEFT] = fake_ir[IR_RIGHT] = 0;
+	slalom("スラローム左", 1, 0);
+	slalom("スラローム右", -1, 0);
+	slalom("スラローム左→右", 1, -1);
+	slalom("スラローム右→右", -1, -1);
 
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);
 	return failures ? 1 : 0;

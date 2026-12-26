@@ -38,6 +38,21 @@ void motion_straight(float distance, float max_speed, float end_speed, float acc
 /* その場で angle [deg] 回る（左回りが +） */
 void motion_turn(float angle, float max_speed, float accel);
 
+/*
+ * 直進とスラローム（進みながら 90° 曲がる）を、止まらずに続けて行う。最後の直進の終わりで止まる。
+ *   turn: 0 = 直進、+1 = 左へ、-1 = 右へスラローム（mm と phase は使わない）
+ *   phase: 直進を始める位置が、区画の中央から何 mm 進んだ所か（柱の近くで横の壁の補正をしないため）
+ * スラロームは速さ SLALOM_SPEED で、区画の中央の SLALOM_IN_MM 手前から曲がり始め、曲がった向きの
+ * SLALOM_OUT_MM 先で曲がり終わる。
+ */
+#define MOTION_PATH_MAX 32
+typedef struct {
+	int turn;
+	float mm;
+	float phase;
+} motion_seg_t;
+void motion_path(const motion_seg_t *segs, int n, float max_speed, float accel);
+
 /* 指定の速さに向けて加減速し、そのまま動き続ける（リモコン用） */
 void motion_drive(float speed, float accel, float turn_speed, float turn_accel,
 		int wall_control);
@@ -45,7 +60,7 @@ void motion_drive(float speed, float accel, float turn_speed, float turn_accel,
 /* すぐに止まる（減速しない） */
 void motion_stop(void);
 
-/* motion_straight / motion_turn の途中なら 1 */
+/* motion_straight / motion_turn / motion_path の途中なら 1 */
 int motion_is_busy(void);
 void motion_wait(void);
 

@@ -26,7 +26,7 @@
 #define EXPLORE_ENABLE          0
 #endif
 
-/* 1 = 自律走行の練習（make flash-catch）。リモコンの Back で出発し、ボール 1 個をつかんだら、持ったまま止まる。
+/* 1 = 自律走行の練習（make flash-catch）。本体のスイッチ（S5 か S6）で出発し、ボール 1 個をつかんだら、持ったまま止まる。
  * どのボタンでも止まる。試合では必ず 0 にする */
 #ifndef AUTO_PRACTICE
 #define AUTO_PRACTICE           0
@@ -208,6 +208,44 @@
 #ifndef PRACTICE_ENEMY_Y
 #define PRACTICE_ENEMY_Y        0
 #endif
+/*
+ * 練習版の速い走り方（S5 で始めたとき。S6 は今までどおり）。1 区画進む速さと、区画ごとに待つ時間だけを変える。
+ * まっすぐ走ってきたときは、走っている間のカメラの結果で次の区画の先も見えているので、ボールらしいものが
+ * なければ、右を向いて見直すのを省く。
+ */
+#define FAST_SPEED              400.0f  /* mm/s */
+#define FAST_SETTLE_MS          50      /* 止まってから壁を見るまで */
+#define FAST_LOOK_SETTLE_MS     80      /* まっすぐ走ってきたとき、止まってからカメラの結果を使い始めるまで */
+#define FAST_LOOK_TURNED_MS     250     /* 回ったあと（回っている途中の画像の結果を捨てる） */
+#define FAST_LOOK_FRAMES        3       /* この枚数を見て決める */
+#define FAST_LOOK_MAX_MS        250     /* 枚数がそろわなくても、これだけ待ったら進む */
+#define FAST_AHEAD_FROM_MM      60.0f   /* 走り始めてからこれだけ進んだあとの結果を使う */
+#define FAST_AHEAD_FRAMES       4       /* 走っている間に、この枚数以上見えていれば信用する */
+#define FAST_AHEAD_CM           45      /* これより近くに何か見えたら、省かずに見直す */
+
+/*
+ * スラローム（速い走り方で、通ったことのある区画を、止まらずに曲がる）
+ * 区画の中央の SLALOM_IN_MM 手前で曲がり始め、曲がった向きの SLALOM_OUT_MM 先で曲がり終わる（下の速さと加速で模擬した値）。
+ * 実機の合わせ方: 曲がったあと、曲がる前の向きで見て奥にずれるなら IN を増やす（早く曲がり始める）。
+ * 曲がったあとに進みすぎて止まるなら OUT を増やす。どちらも 90 より小さくする
+ */
+#define SLALOM_ENABLE           1
+/* 投げる場所: 未知の区画の先にあるかもしれない場所のほうが、（その道のり × 2 + この区画数）が
+ * 知っている場所までより短いときだけ、そちらを試す（行き止まりのことも多いので、少し近いだけでは試さない） */
+#define THROW_UNKNOWN_EXTRA     3
+#define SLALOM_SPEED            250.0f  /* mm/s */
+#define SLALOM_TURN_SPEED       200.0f  /* deg/s。内側の車輪は約 100mm/s になる */
+#define SLALOM_TURN_ACCEL       1800.0f /* deg/s^2 */
+#define SLALOM_ANGLE_DEG        90.0f
+#define SLALOM_END_DEG          0.2f    /* 残りがこれ以下になったら曲がり終わり（1 パルスで約 0.3°） */
+#define SLALOM_IN_MM            (86.8f - SLALOM_LATE_MM)   /* SLALOM_LATE_MM は、実機に合わせて遅らせる量（robot_*.h） */
+#define SLALOM_OUT_MM           81.7f
+#define SLALOM_ARC_MM           (SLALOM_SPEED * (SLALOM_ANGLE_DEG / SLALOM_TURN_SPEED + SLALOM_TURN_SPEED / SLALOM_TURN_ACCEL))   /* 曲がる間に進む道のり */
+#define SLALOM_MAX_TURNS        3       /* これだけ続けて曲がったら、次の、前に壁がある曲がり角では止まって、壁に当てて位置を合わせる */
+#define SLALOM_HARD_TURNS       6       /* 前に壁がなくても、これだけ曲がったら止まる */
+
+#define AUTO_REST_MS            60    /* 止まってカメラで見る間、これだけたったら車輪の電流を切る（熱と電池のため）。次に動くときに自動で入る */
+#define AUTO_START_DELAY_MS     3000  /* 本体のスイッチを離してから動き出すまで（手を離す時間） */
 #define AUTO_SEARCH_LOOK_MS     400   /* 初めて入る区画の前で、カメラの結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
 #define AUTO_SEARCH_TURN_DEG    20.0f /* 正面に見えなければ、これだけ右を向いてもう一度見る（カメラが左前にあり、手前の右のボールが画面から外れるため） */
 #define AUTO_SEARCH_HITS        2     /* この回数以上見えたら、ボールがあるとする */
@@ -267,6 +305,7 @@
 #define TOUCH_REAR_MM           (CELL_MM / 2.0f - WALL_HALF_MM - BODY_REAR_MM)    /* 同じく、後ろの壁に当たるまで */
 #define ALIGN_SPEED             150.0f  /* 当てるときの速さ [mm/s]。80 だとモーターが共振しやすい速さに入る */
 #define ALIGN_PUSH_MM           15.0f   /* 前の壁に当たってから、さらに押す距離（向きをそろえる）。押す間は空回りするので短くする */
+#define ALIGN_PUSH_TILT_MM      15.0f   /* 傾いて見えるときに、前の壁へ押す量を足す上限 */
 #define ALIGN_PUSH_REAR_MM      30.0f   /* 後ろにはセンサがないので、多めに押す */
 #define ALIGN_TRIES             3       /* 中央に戻って前のセンサの値が低ければ、当て直す回数 */
 #define ALIGN_NO_WALL           450     /* 左前がこれより小さければ、壁がない（壁がないときは 390 以下） */
@@ -313,7 +352,10 @@
  * CAD では、つかむ姿勢（腕 30°・吸着ユニット -19°）のボールの中心は車軸から約 114mm 前 → 180 - 114 = 66mm。
  * 機体の前の端は車軸から 65mm なので、ボール（後ろの端が車軸から約 76mm）とは約 11mm あく。
  */
-#define AUTO_APPROACH_MM        69.0f   /* 2026-12-25: 66 では実機で約 3mm 手前だった */
+/* 吸い口は、車軸から CELL_MM - AUTO_APPROACH_MM 前に下りるとみなす。吸い口がボールより奥に下りる（ボールが機体に近すぎる）なら減らす。
+ * 2026-12-26: 実測では車軸から約 115mm 前（腕 30°）、腕 26° ではそれより約 3mm 手前（計算）= 68。
+ * 走らせると奥に下りていたので、6mm 減らしてある */
+#define AUTO_APPROACH_MM        62.0f
 /* ボールは区画の真ん中からずれていることが多いので、隣の区画で止まってカメラで位置を測り、
  * 吸い口の正面に来るように回って、測った距離だけ進む。0 なら、いつも AUTO_APPROACH_MM だけまっすぐ進む */
 #define AUTO_AIM                1
@@ -327,14 +369,15 @@
 #define CAM_FOCAL_PX            112.2f
 #define CAM_SIZE_EXTRA_PX       4.5f
 #define BALL_RADIUS_MM          35.0f
-/* ボールの引き込み: ファンを回したまま少し前へ進み、左右に揺らして、ボールを吸い口の真ん中に寄せる。
- * 吸い口は車軸から約 114mm 前なので、6° で左右に約 12mm 動く */
-#define AUTO_PULL_MM            8.0f
-#define AUTO_PULL_DEG           6.0f
+/* ボールの引き込み: ファンを回したまま少し下がって、ボールを吸い口の真ん中に寄せる。
+ * AUTO_PULL_DEG を 0 より大きくすると、そのあと左右にその角度だけ揺らす（6° で左右に約 12mm）。
+ * 2026-12-26: 左右の位置が合うようになり、揺らすと吸い付いたボールがはがれることがあるので、0 にした */
+#define AUTO_PULL_MM            (-8.0f) /* 前へ進むのが + */
+#define AUTO_PULL_DEG           0.0f
 #define AUTO_PULL_SPEED         100.0f  /* mm/s */
 #define AUTO_PULL_TURN_SPEED    100.0f  /* deg/s */
 #define AUTO_PULL_PAUSE_MS      100     /* 1 つの動きごとに止まる時間 */
-#define AUTO_PULL_END_MS        500     /* 揺らし終わってから持ち上げるまで */
+#define AUTO_PULL_END_MS        500     /* 引き込みが終わってから持ち上げるまで */
 
 /* ================================================================== */
 /* 迷路の探索（ROBOT_MODE_REMOTE で EXPLORE_ENABLE が 1 のとき。app_explore.c） */
@@ -386,9 +429,8 @@
 /* つかむ: ボールの上（構え）へ → 待つ → 吸着ユニットの向きはそのままで、腕を下ろしてボールにかぶせる → 待つ → ファン ON。
  * 構えを通らずに下ろすと、吸着ユニットの縁がボールを横から押す（CAD） */
 #define ARM_CATCH_PRE_PHI       700
-#define ARM_CATCH_PHI           300   /* 吸着ユニットの口が、機体の前 約 1.4cm の床のボールにかぶさる（後ろ側を 11° 下げた向き）。
-                                        腕 30° は、サーボ 150°（範囲の端）で、前のプログラムのつかむ角度（ARM_CATCH_LOWER 1500）と同じ。
-                                        吸着ユニットの金具の設計（腕 24.5°）より下げると、サーボの範囲の外になる */
+/* 腕を下ろす角度 ARM_CATCH_PHI は、機体ごとに robot_auto.h / robot_remote.h に書く。CAD では 30° で、吸着ユニットの口が
+ * 機体の前 約 1.4cm の床のボールにかぶさる（後ろ側を 11° 下げた向き） */
 #define ARM_CATCH_PSI           (-190)  /* -22.5° より下へ回すと、吸着ユニットがカメラの台に当たる（CAD。余裕 3.5°） */
 #define ARM_CATCH_PRE_TIME      50
 #define ARM_CATCH_PRE_WAIT_MS   500
