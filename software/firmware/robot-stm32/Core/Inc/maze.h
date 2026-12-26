@@ -76,6 +76,8 @@ int maze_visited(cell_t c);
 
 /* 区画 c が相手陣地と分かっていれば 1（反対側の区画を通ったことがある） */
 int maze_is_opponent(cell_t c);
+/* 練習用: y がこれ以上の区画を、全部相手陣地とみなす（0 = 使わない。maze_init() では消えない） */
+void maze_set_opponent_y(int y);
 
 /*
  * 行き先（goals の n 個のどれか）までの歩数を、すべての区画について求める。

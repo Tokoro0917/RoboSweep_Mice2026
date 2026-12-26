@@ -64,9 +64,10 @@ void app_init(void) {
 	app_explore_init();
 #endif
 #if LOG_ENABLE
-	printf("\r\nMySWEEP1 start (%s)\r\n", ROBOT_MODE == ROBOT_MODE_AUTO ? "auto" : EXPLORE_ENABLE ? "remote + explore" : "remote");
+	printf("\r\nMySWEEP1 start (%s)\r\n", AUTO_PRACTICE ? "catch practice" : ROBOT_MODE == ROBOT_MODE_AUTO ? "auto" : EXPLORE_ENABLE ? "remote + explore" : "remote");
+	printf("robot settings: %s\r\n", ROBOT_BODY == ROBOT_BODY_AUTO ? "robot_auto.h" : "robot_remote.h");
 	if (arm_out_of_range() > 0) {
-		printf("WARN: arm angles out of servo range (%d). Check ARM_LOWER_ZERO / ARM_UPPER_ZERO in config.h\r\n", arm_out_of_range());
+		printf("WARN: arm angles out of servo range (%d). Check ARM_LOWER_ZERO / ARM_UPPER_ZERO in robot_*.h\r\n", arm_out_of_range());
 	}
 	printf("ms,batt_mv,ir_fr,ir_r,ir_l,ir_fl,x_mm,y_mm,theta_x10,v,w,btn,ball,ball_deg,ball_cm\r\n");
 #endif
@@ -114,16 +115,26 @@ static void remote_control(uint8_t b) {
 		switch (b) {
 		case LINK_BTN_F:    arm_catch(); break;
 		case LINK_BTN_R:    arm_home(); break;
-		case LINK_BTN_L:    arm_throw(); break;
-		case LINK_BTN_BACK: fan_set(!fan_is_on()); break;
+		case LINK_BTN_L:    arm_throw_home(); break;   /* 投げてから、ホームへ戻る */
+		case LINK_BTN_BACK: arm_wiggle(); break;   /* つかむ姿勢のとき、腕を上げ下げして吸い付きやすくする */
 		default: break;
 		}
 	}
 	prev_buttons = b;
 
-	/* 走行のボタンを離して止まったら、励磁を切る */
+	/* 走行のボタンを離して止まったら、REMOTE_HOLD_MS だけ励磁を続けてから切る
+	 * （すぐ切ると、機体の勢いで車輪が回ってしまう） */
+	static uint32_t stopped_since = 0;
+	static int stopped = 0;
 	if (!is_drive(b) && motion_is_stopped() && stepper_is_enabled()) {
-		stepper_disable();
+		if (!stopped) {
+			stopped = 1;
+			stopped_since = time_ms();
+		} else if (time_ms() - stopped_since >= REMOTE_HOLD_MS) {
+			stepper_disable();
+		}
+	} else {
+		stopped = 0;
 	}
 }
 #endif
@@ -217,6 +228,9 @@ void app_loop(void) {
 	uint32_t now = time_ms();
 
 #if ROBOT_MODE == ROBOT_MODE_AUTO
+#if AUTO_PRACTICE
+	auto_practice_update(now, link_buttons());
+#endif
 	auto_loop();
 #else
 #if EXPLORE_ENABLE
@@ -227,7 +241,7 @@ void app_loop(void) {
 		prev_buttons = buttons;   /* 探索を止めたボタンで、アームなどが動かないようにする */
 	}
 	if (!app_explore_is_active()) {
-		remote_control(buttons);
+		remote_control(buttons & (uint8_t)~LINK_BTN_BACK);   /* Back は探索のスタートに使う */
 	}
 #else
 	remote_control(link_buttons());

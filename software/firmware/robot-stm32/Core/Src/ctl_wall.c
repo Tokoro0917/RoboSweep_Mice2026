@@ -10,24 +10,29 @@ static uint32_t last_update = 0;
 static float last_output = 0.0f;
 
 void wall_control_reset(void) {
-	prev_left = ir_get(IR_LEFT);
-	prev_right = ir_get(IR_RIGHT);
+	prev_left = ir_get_median(IR_LEFT);
+	prev_right = ir_get_median(IR_RIGHT);
 	prev_error = 0.0f;
 	last_output = 0.0f;
 	last_update = ir_update_count();
 }
 
 int wall_left(void) {
-	return ir_get(IR_LEFT) >= IR_WALL_LEFT;
+	return ir_get_median(IR_LEFT) >= IR_WALL_LEFT;
 }
 
 int wall_right(void) {
-	return ir_get(IR_RIGHT) >= IR_WALL_RIGHT;
+	return ir_get_median(IR_RIGHT) >= IR_WALL_RIGHT;
 }
 
 int wall_front(void) {
-	return ir_get(IR_FRONT_LEFT) >= IR_WALL_FRONT
-			&& ir_get(IR_FRONT_RIGHT) >= IR_WALL_FRONT;
+	return ir_get_median(IR_FRONT_LEFT) >= IR_WALL_FRONT
+			&& ir_get_median(IR_FRONT_RIGHT) >= IR_WALL_FRONT;
+}
+
+int wall_front_far(void) {
+	return ir_get_median(IR_FRONT_LEFT) >= IR_WALL_FRONT_FAR
+			&& ir_get_median(IR_FRONT_RIGHT) >= IR_WALL_FRONT_FAR;
 }
 
 float wall_control_update(float speed) {
@@ -41,16 +46,17 @@ float wall_control_update(float speed) {
 	}
 	last_update = n;
 
-	int32_t l = ir_get(IR_LEFT);
-	int32_t r = ir_get(IR_RIGHT);
+	/* 1 回ごとの値は揺れるので、中央値を使う */
+	int32_t l = ir_get_median(IR_LEFT);
+	int32_t r = ir_get_median(IR_RIGHT);
 	/* 壁がない・値が急に跳ねた側は使わない */
 	int use_l = (l >= IR_WALL_LEFT) && (l - prev_left <= IR_JUMP_LIMIT);
 	int use_r = (r >= IR_WALL_RIGHT) && (r - prev_right <= IR_JUMP_LIMIT);
 	prev_left = l;
 	prev_right = r;
 
-	int front_near = ir_get(IR_FRONT_LEFT) > IR_FRONT_TOO_NEAR
-			|| ir_get(IR_FRONT_RIGHT) > IR_FRONT_TOO_NEAR;
+	int front_near = ir_get_median(IR_FRONT_LEFT) > IR_FRONT_TOO_NEAR
+			|| ir_get_median(IR_FRONT_RIGHT) > IR_FRONT_TOO_NEAR;
 
 	/* 真ん中からのずれ。左右でセンサの強さが違うので、真ん中の値が IR_CENTER_REF になるようにそろえる */
 	float dl = (float)(l - IR_CENTER_LEFT) * (IR_CENTER_REF / (float)IR_CENTER_LEFT);

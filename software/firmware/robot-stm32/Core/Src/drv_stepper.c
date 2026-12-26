@@ -19,33 +19,33 @@ typedef struct {
 	volatile int8_t wanted_dir;    /* 切り替えたい向き */
 } stepper_t;
 
+/* パルスと向きのピンは、同じモータードライバにつながる 2 本を組にする（ピン名の L / R は実物と逆。config.h を参照） */
+#define IC4_J2_WHEEL .htim = &htim3, .channel = TIM_CHANNEL_3, \
+		.dir_port = MOTOR_CW_CCW_R_GPIO_Port, .dir_pin = MOTOR_CW_CCW_R_Pin   /* PC8 + PB14 */
+#define IC3_J1_WHEEL .htim = &htim8, .channel = TIM_CHANNEL_4, \
+		.dir_port = MOTOR_CW_CCW_L_GPIO_Port, .dir_pin = MOTOR_CW_CCW_L_Pin   /* PC9 + PB15 */
+
 #if STEPPER_SWAP_WHEELS
-#define RIGHT_TIM &htim8
-#define RIGHT_CH  TIM_CHANNEL_4
-#define LEFT_TIM  &htim3
-#define LEFT_CH   TIM_CHANNEL_3
+#define LEFT_WHEEL  IC3_J1_WHEEL
+#define RIGHT_WHEEL IC4_J2_WHEEL
 #else
-#define RIGHT_TIM &htim3   /* PC8 = MOTOR_CLOCK_R */
-#define RIGHT_CH  TIM_CHANNEL_3
-#define LEFT_TIM  &htim8   /* PC9 = MOTOR_CLOCK_L */
-#define LEFT_CH   TIM_CHANNEL_4
+#define LEFT_WHEEL  IC4_J2_WHEEL
+#define RIGHT_WHEEL IC3_J1_WHEEL
 #endif
 
 static stepper_t steppers[STEPPER_COUNT] = {
 	[STEPPER_LEFT] = {
-		.htim = LEFT_TIM, .channel = LEFT_CH,
-		.dir_port = MOTOR_CW_CCW_R_GPIO_Port, .dir_pin = MOTOR_CW_CCW_R_Pin,   /* PB14 */
+		LEFT_WHEEL,
 		.dir_forward = STEPPER_LEFT_DIR_FORWARD_HIGH ? GPIO_PIN_SET : GPIO_PIN_RESET,
 	},
 	[STEPPER_RIGHT] = {
-		.htim = RIGHT_TIM, .channel = RIGHT_CH,
-		.dir_port = MOTOR_CW_CCW_L_GPIO_Port, .dir_pin = MOTOR_CW_CCW_L_Pin,   /* PB15 */
+		RIGHT_WHEEL,
 		.dir_forward = STEPPER_RIGHT_DIR_FORWARD_HIGH ? GPIO_PIN_SET : GPIO_PIN_RESET,
 	},
 };
 
 static volatile int enabled = 0;
-static float step_mm;
+static float step_mm[STEPPER_COUNT];
 
 static void write_dir_pin(stepper_t *s, int8_t dir) {
 	GPIO_PinState back = (s->dir_forward == GPIO_PIN_SET) ? GPIO_PIN_RESET : GPIO_PIN_SET;
@@ -59,12 +59,14 @@ static void stop_output(stepper_t *s) {
 	s->next_dir = 0;
 }
 
-float stepper_step_mm(void) {
-	return step_mm;
+float stepper_step_mm(stepper_id_t id) {
+	return step_mm[id];
 }
 
 void stepper_init(void) {
-	step_mm = (float)M_PI * TIRE_DIAMETER_MM * STEP_ANGLE_DEG / 360.0f;
+	float mm = (float)M_PI * TIRE_DIAMETER_MM * STEP_ANGLE_DEG / 360.0f;
+	step_mm[STEPPER_LEFT] = mm * (1.0f + WHEEL_DIFF / 2.0f);
+	step_mm[STEPPER_RIGHT] = mm * (1.0f - WHEEL_DIFF / 2.0f);
 
 	for (int i = 0; i < STEPPER_COUNT; i++) {
 		stepper_t *s = &steppers[i];
@@ -115,7 +117,7 @@ void stepper_set_speed(stepper_id_t id, float v) {
 		return;
 	}
 
-	float count = STEP_TIMER_HZ * step_mm / speed;
+	float count = STEP_TIMER_HZ * step_mm[id] / speed;
 	if (count > 65536.0f) {
 		count = 65536.0f;
 	}

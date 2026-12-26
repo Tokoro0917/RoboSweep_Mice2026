@@ -22,7 +22,7 @@
 
 #define TRIALS 300
 #define GATE_OPEN_MS 2000
-#define TIME_LIMIT_MS (10 * 60 * 1000)
+#define TIME_LIMIT_MS ((PRACTICE_SEARCH ? 30 : 10) * 60 * 1000)
 
 static int failures = 0;
 #define FAIL(...) do { printf("NG: " __VA_ARGS__); printf("\n"); failures++; } while (0)
@@ -65,8 +65,10 @@ static void drop_ball(void);
 static int empty_throw;  /* ボールを持たずに投げた回数 */
 static int missed_total, given_up_total, retried_total, rejected_total;
 static int scanning;   /* 腕を上げて見回す姿勢（カメラが前を向く） */
-int arm_catch(void) { if (!arm_start(ARM_CATCH, 1500)) return 0; scanning = 0; catches++; if (!catch_ok()) bad_catch++; return 1; }
-int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; scanning = 0; return 1; }
+static int arm_catched;
+int arm_catch(void) { if (!arm_start(ARM_CATCH, 1500)) return 0; arm_catched = 1; scanning = 0; catches++; if (!catch_ok()) bad_catch++; return 1; }
+static int slip_pending;
+int arm_carry(void) { if (!arm_start(ARM_CARRY, 1000)) return 0; if (arm_catched) { arm_catched = 0; slip_pending = 1; } scanning = 0; return 1; }
 int arm_look(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; return 1; }
 int arm_scan(void) { if (!arm_start(ARM_SCAN, 1500)) return 0; scanning = 1; drop_ball(); return 1; }
 static void report_throw(void);
@@ -81,6 +83,11 @@ int arm_home(void) { if (!arm_start(ARM_HOME, 1500)) return 0; scanning = 0; dro
  * 機体はその区画に入らず、回り道があれば回り道をする。壁センサには、もう 1 台が壁のように見える。
  */
 #include "drv_link.h"
+#include "drv_fan.h"
+static int fan_on;
+void fan_init(void) {}
+void fan_set(int on) { fan_on = on; }
+int fan_is_on(void) { return fan_on; }
 static int peer_on;
 static int peer_x = -1, peer_y = -1;
 static int peer_entered;
@@ -115,6 +122,11 @@ int link_send_self(const link_peer_t *self) { (void)self; sent_count++; return 1
 #ifndef CAM_LAG_MS
 #define CAM_LAG_MS 150
 #endif
+/* ボールが区画の真ん中からずれている量の上限 [mm]（前後・左右それぞれ） */
+#ifndef TEST_BALL_OFF
+#define TEST_BALL_OFF 0
+#endif
+static double off_x[8], off_y[8];   /* 最初からあるボール、投げ込まれたボールの順 */
 #define HIST_N 512
 static double hist_x[HIST_N], hist_y[HIST_N], hist_deg[HIST_N];
 static const int8_t BALLS[AUTO_BALL_COUNT][2] = AUTO_BALLS;
@@ -135,7 +147,8 @@ int link_ball(link_ball_t *out) {
 		px = hist_x[h]; py = hist_y[h]; pdeg = hist_deg[h];
 	}
 	double a = pdeg * M_PI / 180.0;
-	double camx = px + AUTO_CAM_AHEAD_MM * cos(a), camy = py + AUTO_CAM_AHEAD_MM * sin(a);
+	double camx = px + AUTO_CAM_AHEAD_MM * cos(a) - AUTO_CAM_LEFT_MM * sin(a);
+	double camy = py + AUTO_CAM_AHEAD_MM * sin(a) + AUTO_CAM_LEFT_MM * cos(a);
 	int best = -1; double bd = 1e9, bdeg = 0;
 	for (int i = 0; i < extra_n + AUTO_BALL_COUNT; i++) {
 		int bxc, byc;
@@ -146,7 +159,8 @@ int link_ball(link_ball_t *out) {
 			if (caught[i - extra_n]) continue;   /* 最初からあるボール（まだ床にある） */
 			bxc = BALLS[i - extra_n][0]; byc = BALLS[i - extra_n][1];
 		}
-		double bx = (bxc + 0.5) * CELL_MM - camx, by = (byc + 0.5) * CELL_MM - camy;
+		int k = i < extra_n ? AUTO_BALL_COUNT + i : i - extra_n;
+		double bx = (bxc + 0.5) * CELL_MM + off_x[k] - camx, by = (byc + 0.5) * CELL_MM + off_y[k] - camy;
 		double d = hypot(bx, by);
 		double deg = atan2(by, bx) * 180.0 / M_PI - pdeg;
 		deg -= 360.0 * floor((deg + 180.0) / 360.0);
@@ -160,18 +174,72 @@ int link_ball(link_ball_t *out) {
 	out->deg = (int8_t)lround(bdeg + ed);
 	out->cm = (uint8_t)(best >= 0 ? lround(bd * er / 10.0) : 0);
 	out->size = 0;
+	if (best >= 0) {
+		/* 写る大きさ（±1 画素の誤差） */
+		double z = bd * cos(bdeg * M_PI / 180.0);
+		if (z < 40) z = 40;
+		double px = 2 * CAM_FOCAL_PX * BALL_RADIUS_MM / sqrt(z * z - BALL_RADIUS_MM * BALL_RADIUS_MM) + CAM_SIZE_EXTRA_PX;
+		out->size = (uint8_t)lround(px + (rand() % 2001) / 1000.0 - 1.0);
+	}
 	out->seq = cam_seq++;
 	return 1;
 }
 
+/* つかんだあとの滑り: 向き ±TEST_SLIP_DEG、前後 ±TEST_SLIP_MM（でたらめ） */
+#ifndef TEST_SLIP_DEG
+#define TEST_SLIP_DEG 0
+#define TEST_SLIP_MM 0
+#endif
 /* ---- 機体の位置（フィールドの座標 [mm]） ---- */
+static double base_x, base_y, base_deg;   /* 計算の原点が、本当はどこにあるか */
 static void field_pose(void) {
 	pose_t p = motion_pose();
-	double a0 = AUTO_START_DIR * 90.0 * M_PI / 180.0;
-	double cx = (AUTO_START_X + 0.5) * CELL_MM, cy = (AUTO_START_Y + 0.5) * CELL_MM;
+	double a0 = base_deg * M_PI / 180.0, cx = base_x, cy = base_y;
 	fx = cx + p.x * cos(a0) - p.y * sin(a0);
 	fy = cy + p.x * sin(a0) + p.y * cos(a0);
-	fdeg = AUTO_START_DIR * 90.0 + p.theta;
+	fdeg = base_deg + p.theta;
+}
+/* 車輪が滑って、計算に入らないまま、その場で deg 回り、向いている方へ mm ずれる */
+static void slip(double deg, double mm) {
+	field_pose();
+	double r = deg * M_PI / 180.0, dx = base_x - fx, dy = base_y - fy;
+	base_x = fx + dx * cos(r) - dy * sin(r) + mm * cos(fdeg * M_PI / 180.0 + r);
+	base_y = fy + dx * sin(r) + dy * cos(r) + mm * sin(fdeg * M_PI / 180.0 + r);
+	base_deg += deg;
+	field_pose();
+}
+static int cur_cell_x(void);
+static int cur_cell_y(void);
+static int cur_dir(void);
+/*
+ * 機体の前後の縁が壁に当たると、それ以上進まず（車輪だけ滑る）、押されて向きが壁にそろう。
+ * ずれたまま回ると、角（中心から約 70mm）が壁に当たる: turn_hit に、めり込んだ量の最大を残す
+ */
+static double turn_hit;
+static cell_t slip_cell;
+static int slipped;   /* つかんだあとに滑って、まだその区画にいる（2 面に当て終わるまでは直っていないので、この間の旋回は数えない） */
+static void contact(void) {
+	field_pose();
+	int x = cur_cell_x(), y = cur_cell_y(), d = cur_dir();
+	if (!in(x, y)) return;
+	double ox = fx - (x + 0.5) * CELL_MM, oy = fy - (y + 0.5) * CELL_MM;
+	const double face = CELL_MM / 2 - WALL_HALF_MM;
+	double err = fdeg - lround(fdeg / 90.0) * 90.0;
+	if (fabs(motion_turn_speed()) > 0 && fabs(motion_speed()) < 1) {
+		if (fabs(err) > 25 && !slipped)
+			for (int k = 0; k < 4; k++)
+				if (twall(x, y, k)) turn_hit = fmax(turn_hit, ox * DX[k] + oy * DY[k] + 70.0 - face);
+		return;
+	}
+	for (int s = 1; s >= -1; s -= 2) {
+		int wd = s > 0 ? d : (d + 2) & 3;
+		if (!twall(x, y, wd)) continue;
+		double ext = s > 0 ? BODY_FRONT_MM : BODY_REAR_MM, half = s > 0 ? 25 : 45, e = fabs(err) * M_PI / 180.0;
+		double over = ox * DX[wd] + oy * DY[wd] + ext * cos(e) + half * sin(e) - face;
+		if (over <= 0) continue;
+		base_x -= over * DX[wd]; base_y -= over * DY[wd];
+		slip(-copysign(fmin(fabs(err), over / half * 180.0 / M_PI), err), 0);
+	}
 }
 static int cur_cell_x(void) { return (int)floor(fx / CELL_MM); }
 static int cur_cell_y(void) { return (int)floor(fy / CELL_MM); }
@@ -183,14 +251,15 @@ static double off_center(void) {
 	return sqrt(dx * dx + dy * dy);
 }
 
-/* つかむとき: ボールの隣の区画で、ボールの方を向き、AUTO_APPROACH_MM 前に出ている */
+/* つかむとき: 吸い口（車軸から CELL_MM - AUTO_APPROACH_MM 前）が、ボールの真上（20mm 以内）にある */
+static double catch_err;   /* つかめたときの、吸い口とボールのずれの最大 [mm] */
 static int catch_ok(void) {
 	field_pose();
-	int d = cur_dir();
-	double bx = fx + (180.0 - AUTO_APPROACH_MM) * DX[d], by = fy + (180.0 - AUTO_APPROACH_MM) * DY[d];
-	for (int i = 0; i < AUTO_BALL_COUNT; i++) {
-		double cx = (BALLS[i][0] + 0.5) * CELL_MM, cy = (BALLS[i][1] + 0.5) * CELL_MM;
-		if (fabs(bx - cx) < 20 && fabs(by - cy) < 20 && fabs(fdeg - lround(fdeg / 90.0) * 90.0) < 2) {
+	double bx = fx + (180.0 - AUTO_APPROACH_MM) * cos(fdeg * M_PI / 180.0), by = fy + (180.0 - AUTO_APPROACH_MM) * sin(fdeg * M_PI / 180.0);
+	for (int i = PRACTICE_SEARCH ? AUTO_BALL_COUNT : 0; i < AUTO_BALL_COUNT; i++) {
+		double cx = (BALLS[i][0] + 0.5) * CELL_MM + off_x[i], cy = (BALLS[i][1] + 0.5) * CELL_MM + off_y[i];
+		if (hypot(bx - cx, by - cy) < 20) {
+			catch_err = fmax(catch_err, hypot(bx - cx, by - cy));
 			if (caught[i]) return 0;   /* 同じボールを 2 回つかもうとした */
 			if (rand() % 100 < TEST_CATCH_FAIL_PCT) { missed_total++; return 1; }   /* 吸い付かなかった */
 			caught[i] = 1;
@@ -199,8 +268,9 @@ static int catch_ok(void) {
 		}
 	}
 	for (int i = 0; i < extra_n; i++) {
-		double cx = (extra_x[i] + 0.5) * CELL_MM, cy = (extra_y[i] + 0.5) * CELL_MM;
-		if (fabs(bx - cx) < 20 && fabs(by - cy) < 20 && !extra_caught[i]) {
+		double cx = (extra_x[i] + 0.5) * CELL_MM + off_x[AUTO_BALL_COUNT + i], cy = (extra_y[i] + 0.5) * CELL_MM + off_y[AUTO_BALL_COUNT + i];
+		if (hypot(bx - cx, by - cy) < 20 && !extra_caught[i]) {
+			catch_err = fmax(catch_err, hypot(bx - cx, by - cy));
 			if (rand() % 100 < TEST_CATCH_FAIL_PCT) { missed_total++; return 1; }
 			extra_caught[i] = 1;
 			holding = 1; held_extra = i; held_init = -1;
@@ -224,10 +294,33 @@ static void drop_ball(void) {
 }
 
 /* 投げるとき: 区画の中央にいて、前の区画とは壁がなく、その先が相手陣地との壁 */
+static int throw_near;    /* 前へ進まずに、区画の中央から投げた回数 */
+static int throw_ok_at(void);
 static int throw_ok(void) {
 	field_pose();
+	double sx = fx, sy = fy, a = fdeg * M_PI / 180.0;
+	fx -= AUTO_THROW_AHEAD_MM * cos(a);   /* 前へ進んだ分を引いて、区画の中央と比べる */
+	fy -= AUTO_THROW_AHEAD_MM * sin(a);
+	int ok = throw_ok_at();
+	fx = sx;
+	fy = sy;
+	if (!ok && (ok = throw_ok_at()) && !twall(cur_cell_x(), cur_cell_y(), cur_dir())) throw_near++;
+	return ok;
+}
+static int throw_ok_at(void) {
 	int x = cur_cell_x(), y = cur_cell_y(), d = cur_dir();
-	if (off_center() > 20 || fabs(fdeg - lround(fdeg / 90.0) * 90.0) > 2) return 0;
+	if (!fan_on) return 0;   /* 投げる前にファンを回し直していない */
+	if (fabs(fdeg - lround(fdeg / 90.0) * 90.0) > 2) return 0;
+	if (TEST_SLIP_MM > 0) {
+		/* 滑らせるとき: その方向に壁がない区画では、ずれを直す手がかりがないので 35mm まで認める */
+		int wx = twall(x, y, 0) || twall(x, y, 2), wy = twall(x, y, 1) || twall(x, y, 3);
+		if (fabs(fx - (x + 0.5) * CELL_MM) > (wx ? 20 : 35) || fabs(fy - (y + 0.5) * CELL_MM) > (wy ? 20 : 35)) return 0;
+	} else if (off_center() > 20) {
+		return 0;
+	}
+#if AUTO_PRACTICE && !PRACTICE_SEARCH
+	return x == PRACTICE_THROW_X && y == PRACTICE_THROW_Y && d == PRACTICE_THROW_DIR;
+#endif
 	int ax = x + DX[d], ay = y + DY[d], bx = ax + DX[d], by = ay + DY[d];
 	if (!in(ax, ay) || !in(bx, by)) return 0;
 	return ours[x][y] && ours[ax][ay] && !ours[bx][by] && !twall(x, y, d) && twall(ax, ay, d);
@@ -248,11 +341,25 @@ static void report_throw(void) {
 
 /*
  * 機体の位置から、にせの壁センサの値を作る。
- * 横のセンサは、区画の中央にいるとき IR_CENTER_*、壁に 1mm 近づくごとに IR_PER_MM 増える。
+ * 横のセンサは、区画の中央にいるとき IR_CENTER_*、壁に 1mm 近づくごとに増える。増え方は反応の強さに比例し、
+ * 中央の値が IR_CENTER_REF のセンサで IR_PER_MM。
  * 向きが傾くと、片方の壁に近づくのと同じように見える（センサは車軸より前にあるため）。
+ * 横のセンサは車軸の IR_SIDE_AHEAD_MM 前を見る。区画の境目の前後 POST_SEEN_MM では、壁がなくても柱が見える
+ * （区画の中央にいるときは境目の 13mm 手前を見るので、横の壁は分からない）。
  */
+#define POST_SEEN_MM 15.0
 #define IR_PER_MM 20.0
-#define SENSOR_AHEAD_MM 50.0
+#define FRONT_SIDE_MM 50.0
+/* 中央からの位置 at [mm]（手前が負）での前のセンサの値。side: 1 = 左、2 = 右 */
+static int32_t front_value(double at, int side) {
+	static const float t[][3] = IR_FRONT_TABLE;
+	const int n = (int)(sizeof(t) / sizeof(t[0]));
+	if (at >= t[0][0]) return (int32_t)t[0][side];
+	for (int i = 1; i < n; i++)
+		if (at >= t[i][0]) return (int32_t)(t[i][side] + (at - t[i][0]) / (t[i - 1][0] - t[i][0]) * (t[i - 1][side] - t[i][side]));
+	double v = t[n - 1][side] * (1.0 - (t[n - 1][0] - at) / 100.0);
+	return v > 0 ? (int32_t)v : 0;
+}
 static void set_ir(void) {
 	field_pose();
 	int x = cur_cell_x(), y = cur_cell_y(), d = cur_dir();
@@ -262,16 +369,30 @@ static void set_ir(void) {
 	double cx = (x + 0.5) * CELL_MM, cy = (y + 0.5) * CELL_MM;
 	double err_deg = fdeg - d * 90.0;
 	err_deg -= 360.0 * floor((err_deg + 180.0) / 360.0);
-	double lat = -(fx - cx) * DY[d] + (fy - cy) * DX[d] + SENSOR_AHEAD_MM * sin(err_deg * M_PI / 180.0);
-	double vl = IR_CENTER_LEFT + IR_PER_MM * lat, vr = IR_CENTER_RIGHT - IR_PER_MM * lat;
-	int is_peer_l = peer_on && x + DX[l] == peer_x && y + DY[l] == peer_y;
-	int is_peer_r = peer_on && x + DX[r] == peer_x && y + DY[r] == peer_y;
+	double lat = -(fx - cx) * DY[d] + (fy - cy) * DX[d] + IR_SIDE_AHEAD_MM * sin(err_deg * M_PI / 180.0);
+	double vl = IR_CENTER_LEFT * (1.0 + IR_PER_MM * lat / IR_CENTER_REF);
+	double vr = IR_CENTER_RIGHT * (1.0 - IR_PER_MM * lat / IR_CENTER_REF);
+	/* 横のセンサが見ている所 */
+	double sx = fx + IR_SIDE_AHEAD_MM * DX[d], sy = fy + IR_SIDE_AHEAD_MM * DY[d];
+	int ax = (int)floor(sx / CELL_MM), ay = (int)floor(sy / CELL_MM);
+	double along = DX[d] ? sx : sy;
+	double from_edge = fabs(along - lround(along / CELL_MM) * CELL_MM);
+	int post = from_edge < POST_SEEN_MM;
+	int is_peer_l = peer_on && ax + DX[l] == peer_x && ay + DY[l] == peer_y;
+	int is_peer_r = peer_on && ax + DX[r] == peer_x && ay + DY[r] == peer_y;
+	int side_l = post || is_peer_l || (in(ax, ay) && twall(ax, ay, l));
+	int side_r = post || is_peer_r || (in(ax, ay) && twall(ax, ay, r));
 	int is_peer_f = peer_on && x + DX[d] == peer_x && y + DY[d] == peer_y;
-	fake_ir[IR_LEFT] = (twall(x, y, l) || is_peer_l) ? (int32_t)(vl < 0 ? 0 : vl) : 0;
-	fake_ir[IR_RIGHT] = (twall(x, y, r) || is_peer_r) ? (int32_t)(vr < 0 ? 0 : vr) : 0;
+	fake_ir[IR_LEFT] = side_l ? (int32_t)(vl < 0 ? 0 : vl) : 0;
+	fake_ir[IR_RIGHT] = side_r ? (int32_t)(vr < 0 ? 0 : vr) : 0;
 	int front = twall(x, y, d) || is_peer_f;
 	if (now_ms < GATE_OPEN_MS && x == AUTO_START_X && y == AUTO_START_Y && d == AUTO_START_DIR) front = 1;   /* ゲート */
-	fake_ir[IR_FRONT_LEFT] = fake_ir[IR_FRONT_RIGHT] = front ? IR_WALL_FRONT + 200 : 0;
+	/* 前の値は、実測の表（IR_FRONT_TABLE）から作る */
+	double to_center = -((fx - cx) * DX[d] + (fy - cy) * DY[d]);   /* 中央まであと何 mm か */
+	/* 傾いていると、左右で壁までの距離が変わる（センサは中心から FRONT_SIDE_MM 横） */
+	double tilt = FRONT_SIDE_MM * tan(err_deg * M_PI / 180.0);
+	fake_ir[IR_FRONT_LEFT] = front ? front_value(-to_center - tilt, 1) : 0;
+	fake_ir[IR_FRONT_RIGHT] = front ? front_value(-to_center + tilt, 2) : 0;
 }
 
 static void reset_sim(void) {
@@ -285,8 +406,12 @@ static void reset_sim(void) {
 	holding = 0;
 	held_init = held_extra = -1;
 	empty_throw = 0;
+	throw_near = 0;
+	turn_hit = 0;
+	slipped = 0;
 	motion_init();
 	motion_reset_pose();
+	base_x = (AUTO_START_X + 0.5) * CELL_MM; base_y = (AUTO_START_Y + 0.5) * CELL_MM; base_deg = AUTO_START_DIR * 90.0;
 }
 
 /* 本当の迷路で a から b への最短の歩数（区画 skip は通らない）。行けなければ -1 */
@@ -339,11 +464,35 @@ static int throw_spot_reachable(void) {
 	return ok;
 }
 
+#ifdef TEST_MAZE46
+/* 実物の 4×6 の迷路（2026-12-25 に実機で探索した地図。相手陣地とみなす y=5 との間は全部塞いだ）。上の行ほど y が大きい */
+static void make_maze46(unsigned seed) {
+	static const char *m[] = {
+		"+---+---+---+---+", "|               |", "+---+---+---+---+", "|       |       |",
+		"+   +   +   +   +", "|   |       |   |", "+   +---+---+   +", "|   |       |   |",
+		"+   +   +   +   +", "|   |   |   |   |", "+   +   +---+   +", "|   |           |", "+---+---+---+---+" };
+	srand(seed);
+	for (int x = 0; x < MAZE_SIZE; x++) for (int y = 0; y < MAZE_SIZE; y++) { truth[x][y] = 15; ours[x][y] = x < 4 && y < PRACTICE_ENEMY_Y; }
+	for (int x = 0; x < 4; x++) for (int y = 0; y < 6; y++) {
+		int r = 11 - 2 * y, c = 4 * x + 2;
+		truth[x][y] = (uint8_t)((m[r][c + 2] == '|') | (m[r - 1][c] == '-') << 1 | (m[r][c - 2] == '|') << 2 | (m[r + 1][c] == '-') << 3);
+	}
+}
+#endif
+static int true_dist(int ax, int ay, int bx, int by, int skip_x, int skip_y, int path[][2], int *plen);
+
 static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
+#ifdef TEST_MAZE46
+	make_maze46(seed);
+#else
 	make_maze(seed, 6);   /* AUTO_BALLS（x < 6）が自分の陣地に入るようにする */
 	sim_open(AUTO_START_X, AUTO_START_Y, AUTO_START_DIR);   /* ゲートの先は通れる */
 	sim_open(AUTO_START_X, AUTO_START_Y, (AUTO_START_DIR + 2) & 3);   /* 後ろが内側なら通れるようにする（見ていない側） */
+#endif
 	reset_sim();
+#if PRACTICE_SEARCH
+	caught[0] = 1;   /* AUTO_BALLS のボールは置かない（TEST_EXTRA_BALLS を探す） */
+#endif
 	peer_on = 0;
 	peer_entered = 0;
 	scanning = 0;
@@ -353,7 +502,8 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		do {
 			x = rand() % MAZE_SIZE; y = rand() % MAZE_SIZE;
 			ok = ours[x][y] && !(x == AUTO_START_X && y == AUTO_START_Y);
-			for (int j = 0; j < AUTO_BALL_COUNT; j++) if (BALLS[j][0] == x && BALLS[j][1] == y) ok = 0;
+			for (int j = 0; j < AUTO_BALL_COUNT; j++) if (!PRACTICE_SEARCH && BALLS[j][0] == x && BALLS[j][1] == y) ok = 0;
+			if (PRACTICE_SEARCH && ok) ok = true_dist(AUTO_START_X, AUTO_START_Y, x, y, -1, -1, NULL, NULL) > 0;
 			for (int j = 0; j < extra_n; j++) if (extra_x[j] == x && extra_y[j] == y) ok = 0;
 		} while (!ok);
 		extra_x[extra_n] = x; extra_y[extra_n] = y; extra_caught[extra_n] = 0; extra_n++;
@@ -373,15 +523,31 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		}
 	}
 #endif
+	for (int i = 0; i < 8; i++) {
+		off_x[i] = ((rand() % 2001) / 1000.0 - 1.0) * TEST_BALL_OFF;
+		off_y[i] = ((rand() % 2001) / 1000.0 - 1.0) * TEST_BALL_OFF;
+	}
 	set_ir();
+	slip_pending = 0;
 	auto_init();
 	int px = AUTO_START_X, py = AUTO_START_Y;
 	int moved_before_gate = 0, moved_before_home = 0, pushed_noted = 0;
 	for (now_ms = 1; now_ms < TIME_LIMIT_MS; now_ms++) {
+		if (slip_pending) {
+			slip_pending = 0;
+			slipped = 1;
+			slip_cell = auto_cell();
+			slip(((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_DEG, ((rand() % 2001) / 1000.0 - 1.0) * TEST_SLIP_MM);
+		}
 		set_ir();
 		motion_tick();
 		fake_advance_1ms();
+		contact();
+#if AUTO_PRACTICE
+		auto_practice_update(now_ms, now_ms >= GATE_OPEN_MS && now_ms < GATE_OPEN_MS + 100 ? LINK_BTN_BACK : 0);
+#endif
 		auto_loop();
+		if (slipped && (auto_cell().x != slip_cell.x || auto_cell().y != slip_cell.y)) slipped = 0;
 		field_pose();
 		hist_x[now_ms % HIST_N] = fx; hist_y[now_ms % HIST_N] = fy; hist_deg[now_ms % HIST_N] = fdeg;
 		int x = cur_cell_x(), y = cur_cell_y();
@@ -396,23 +562,34 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 			if (!maze_open((cell_t){ (int8_t)px, (int8_t)py }, (dir_t)d)) { FAIL("迷路 %u: 見ていない壁の所を通った (%d,%d)→(%d,%d)", seed, px, py, x, y); return; }
 			if (!ours[x][y]) { FAIL("迷路 %u: 相手陣地に入った", seed); return; }
 			if (peer_on && x == peer_x && y == peer_y) { FAIL("迷路 %u: もう 1 台がいる区画 (%d,%d) に入った", seed, x, y); return; }
+			px = x; py = y;
+		}
+		/* ボールの区画には入らない。ただし、つかむときは奥のボールに届くように、車軸が少し（40mm まで）入ってよい */
+		double ex = fabs(fx / CELL_MM - floor(fx / CELL_MM) - 0.5) * CELL_MM, ey = fabs(fy / CELL_MM - floor(fy / CELL_MM) - 0.5) * CELL_MM;
+		if (90.0 - fmax(ex, ey) > 40.0) {
 			for (int i = 0; i < AUTO_BALL_COUNT; i++)
 				if (BALLS[i][0] == x && BALLS[i][1] == y && !caught[i] && maze_avoided((cell_t){ BALLS[i][0], BALLS[i][1] }))
 					{ FAIL("迷路 %u: ボールの区画 (%d,%d) に入った", seed, x, y); return; }
 			for (int i = 0; i < extra_n; i++)
 				if (extra_x[i] == x && extra_y[i] == y && !extra_caught[i] && maze_avoided((cell_t){ (int8_t)x, (int8_t)y }))
 					{ FAIL("迷路 %u: 見つけたボールの区画 (%d,%d) に入った", seed, x, y); return; }
-			px = x; py = y;
 		}
 		for (int i = 0; i < AUTO_BALL_COUNT; i++)
 			if (!caught[i] && !maze_avoided((cell_t){ BALLS[i][0], BALLS[i][1] }) && !pushed_noted) { pushed++; pushed_noted = 1; }
 		auto_status_t st = auto_status();
 		if (st == AUTO_DONE || st == AUTO_STUCK) break;
 	}
+	if (auto_status() == AUTO_DONE || auto_status() == AUTO_STUCK) {
+		auto_loop();
+		if (stepper_is_enabled()) FAIL("迷路 %u: 終わったあとも、車輪のモーターに電流が流れている", seed);
+	}
+	/* 滑らせるとき: 壁のない区画でつかむと、次に壁に当てるまで直せないので、浅いこすり（15mm まで）は認める */
+	if (AUTO_ALIGN && turn_hit > (TEST_SLIP_MM > 0 ? 15 : 0)) FAIL("迷路 %u: 回るときに、角が壁に %.0fmm めり込んだ", seed, turn_hit);
 	if (moved_before_gate) FAIL("迷路 %u: ゲートが開く前に動いた", seed);
 	if (moved_before_home) FAIL("迷路 %u: アームをホームにする前に動いた", seed);
 	if (bad_catch) FAIL("迷路 %u: つかむ位置がずれている", seed);
 	if (bad_throw) FAIL("迷路 %u: 投げる位置・向きが正しくない", seed);
+	if (AUTO_PRACTICE && throw_near) FAIL("迷路 %u: 壁に近づかずに投げた", seed);
 	if (empty_throw) FAIL("迷路 %u: ボールを持たずに投げた（つかみ損ねに気づかなかった）%d 回", seed, empty_throw);
 	retried_total += auto_catch_retry_count();
 	given_up_total += auto_catch_given_up();
@@ -431,6 +608,22 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		if (!ok_path) { blocked_ok++; return; }   /* もう 1 台が唯一の道をふさいでいる。待ち続けるのが正しい */
 	}
 	if (auto_status() != AUTO_DONE) { FAIL("迷路 %u: 終わらない（状態 %d、%d 回投げた）", seed, auto_status(), auto_throw_count()); return; }
+#if AUTO_PRACTICE
+	/* 練習: つかんだボールを、投げずに持ったまま止まる */
+	if (PRACTICE_SEARCH) {
+		if (auto_throw_count() != 1 || holding) { FAIL("迷路 %u: 投げた数が %d", seed, auto_throw_count()); return; }
+		if (!extra_caught[0]) { FAIL("迷路 %u: 探したボールをつかんでいない", seed); return; }
+		(*done)++;
+		*total_ms += now_ms - GATE_OPEN_MS;
+		return;
+	}
+	if (PRACTICE_THROW_X < 0 && TEST_CATCH_FAIL_PCT == 0 && !holding) { FAIL("迷路 %u: ボールを持っていない", seed); return; }
+	if (auto_throw_count() != (PRACTICE_THROW_X >= 0)) { FAIL("迷路 %u: 投げた数が %d", seed, auto_throw_count()); return; }
+	if (holding && fan_on) { FAIL("迷路 %u: 運ぶ間もファンが回っている", seed); return; }
+	(*done)++;
+	*total_ms += now_ms - GATE_OPEN_MS;
+	return;
+#endif
 	{
 		static const uint8_t owner[AUTO_BALL_COUNT] = AUTO_BALL_OWNER;
 		int mine = 0;
@@ -469,6 +662,7 @@ int main(void) {
 	if (blocked_ok) printf("、もう 1 台が唯一の道をふさいでいて待ち続けた %d", blocked_ok);
 	if (extra_total) printf("\n  相手が投げ込んだボール %d 個のうち、見つけて投げた %d 個（近くで見るとなかったので、あきらめた %d 回）", extra_total, extra_got, rejected_total);
 	if (TEST_CATCH_FAIL_PCT) printf("\n  つかみ損ね %d 回（%d%%）: つかみ直した %d 回（うち、つかめていたのに落とした %d 回）、あきらめたボール %d 個", missed_total, TEST_CATCH_FAIL_PCT, retried_total, dropped_total, given_up_total);
+	printf("\n  つかむときの、吸い口とボールのずれ: 最大 %.1fmm", catch_err);
 	printf("\n");
 	printf(failures ? "\n%d 件失敗\n" : "\nすべて OK\n", failures);
 	return failures ? 1 : 0;

@@ -36,8 +36,8 @@ void stepper_set_speed(stepper_id_t id, float mm_per_s);
 /* 起動してから出したパルスの合計（前向き +） */
 int32_t stepper_get_steps(stepper_id_t id);
 
-/* 1 パルスで進む距離 [mm] */
-float stepper_step_mm(void);
+/* 1 パルスで進む距離 [mm]。左右の進み方の差（WHEEL_DIFF）を入れてある */
+float stepper_step_mm(stepper_id_t id);
 
 /* タイマー（TIM3 / TIM8）の更新割り込みから呼ぶ（stm32f4xx_it.c） */
 void stepper_on_timer_update(const void *timer);   /* TIM3 か TIM8 を渡す */

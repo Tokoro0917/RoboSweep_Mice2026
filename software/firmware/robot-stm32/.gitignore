@@ -7,8 +7,13 @@ test/test_auto_mid
 test/test_auto_2nd
 test/test_auto_peer
 test/test_link
+test/test_ir
 test/test_auto_scan
 test/test_console
 test/test_explore
 test/*.exe
 test/test_auto_catch
+test/test_auto_practice
+test/test_auto_practice_throw
+test/test_auto_search
+test/test_auto_search46

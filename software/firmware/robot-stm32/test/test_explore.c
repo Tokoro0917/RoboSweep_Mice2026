@@ -16,6 +16,7 @@
 #include "ctl_search.h"
 #include "ctl_wall.h"
 #include "drv_ir.h"
+#include "drv_link.h"
 #include "drv_stepper.h"
 #include "sim_maze.h"
 
@@ -30,17 +31,25 @@ static int busy, commands, bumped, enabled, hand;
 
 static int see(int d) { return twall(rx, ry, d & 3); }
 int wall_front(void) { return see(rd); }
-int wall_left(void) { return see(rd + 1); }
-int wall_right(void) { return see(rd + 3); }
-int32_t ir_get(int i) { (void)i; return hand ? IR_HAND : 0; }
+/* 横の壁は、走っている途中でだけ正しく読める。止まって読んだら、柱を壁と間違えたことにする */
+static int side_read_stopped;
+static int side(int d) { if (busy == 0) { side_read_stopped++; return 1; } return see(d); }
+int wall_left(void) { return side(rd + 1); }
+int wall_right(void) { return side(rd + 3); }
+static float dist_mm;
+int wall_front_far(void) { if (busy == 0) side_read_stopped++; return see(rd); }
+float motion_distance(void) { return dist_mm; }
+static int going;
+int32_t ir_get_median(int i) { (void)i; return hand ? IR_HAND : 0; }
 int arm_is_busy(void) { return 0; }
 void stepper_enable(void) { enabled = 1; }
 void stepper_disable(void) { enabled = 0; }
-int motion_is_busy(void) { return busy > 0 ? busy-- : 0; }
+int motion_is_busy(void) { if (busy > 0 && going) dist_mm += CELL_MM / 3; return busy > 0 ? busy-- : 0; }
 int motion_is_stopped(void) { return busy == 0; }
 void motion_stop(void) { busy = 0; }
 void motion_turn(float angle, float v, float a) {
 	(void)v; (void)a;
+	going = 0;
 	rd = (rd + (int)lroundf(angle / 90.0f) + 4) & 3;
 	busy = 3;
 	commands++;
@@ -53,6 +62,7 @@ void motion_straight(float distance, float v, float ve, float a, int wall) {
 	}
 	rx += DX[rd];
 	ry += DY[rd];
+	going = 1;
 	busy = 3;
 	commands++;
 }
@@ -105,6 +115,18 @@ static void test_start_and_stop(void) {
 	int n = commands;
 	run_ms(3000, 0);
 	CHECK(app_explore_state() == EXPLORE_IDLE && commands == n, "走行中にボタンで止まらない");
+
+	/* Back を押して離すと始まる。走っているときに Back で止めて離しても、また始まらない */
+	place();
+	run_ms(50, 0);
+	run_ms(200, LINK_BTN_BACK);
+	CHECK(app_explore_state() == EXPLORE_IDLE && commands == 0, "Back を離す前に動いた");
+	run_ms(EXPLORE_START_DELAY_MS + 1000, 0);
+	CHECK(app_explore_state() == EXPLORE_RUNNING && commands > 0, "Back で走り出さない");
+	run_ms(200, LINK_BTN_BACK);
+	n = commands;
+	run_ms(3000, 0);
+	CHECK(app_explore_state() == EXPLORE_IDLE && commands == n, "Back で止めたあと、また動いた");
 }
 
 int main(void) {
@@ -120,6 +142,7 @@ int main(void) {
 			outside += !ours[rx][ry];
 		}
 		CHECK(app_explore_state() == EXPLORE_IDLE && !enabled, "迷路 %d: 終わらない", t);
+		CHECK(side_read_stopped == 0, "迷路 %d: 止まって横の壁を読んだ", t);
 		CHECK(bumped == 0, "迷路 %d: 壁にぶつかった", t);
 		CHECK(outside == 0, "迷路 %d: 相手陣地に入った", t);
 		CHECK(rx == AUTO_START_X && ry == AUTO_START_Y, "迷路 %d: スタートに戻っていない", t);

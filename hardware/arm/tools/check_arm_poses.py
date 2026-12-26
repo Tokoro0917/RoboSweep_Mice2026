@@ -2,11 +2,11 @@
 アームの姿勢と、姿勢から姿勢へ動く途中で、どこにも当たらないかを、機体全体の CAD で確かめる
 （リポジトリのいちばん上で実行）
     pip install cadquery trimesh python-fcl numpy
-    python hardware/arm/tools/check_arm_poses.py [--config software/firmware/robot-stm32/Core/Inc/config.h]
+    python hardware/arm/tools/check_arm_poses.py [--config software/firmware/robot-stm32/Core/Inc/{config,robot_auto}.h]
 
 使うもの
   hardware/cad/Mice_Sweep_full.step（カメラの台とカメラが入った版）
-  config.h の ARM_*_PHI / ARM_*_PSI（--config を付けたとき。付けなければ下の POSES）
+  config.h と robot_auto.h / robot_remote.h の ARM_*_PHI / ARM_*_PSI（--config を付けたとき。付けなければ下の POSES）
 
 角度（config.h と同じ。度）
   φ: 腕の角度。サーボ1 の軸 → サーボ2 の軸 の向きが、前の水平から上へ何度か
@@ -38,16 +38,17 @@ BALL_R = 35.0
 # config.h を読まないときの姿勢 [度]
 POSES = {
     "CATCH_PRE": (70.0, -19.0), "CATCH": (30.0, -19.0), "HOME": (90.0, 90.0), "SCAN": (85.0, 100.0),
-    "THROW_READY": (135.0, 50.0), "THROW_U": (135.0, 30.0), "THROW_END": (60.0, 30.0),
+    "CARRY": (135.0, 50.0), "THROW_READY": (135.0, 50.0), "THROW_U": (135.0, 30.0), "THROW_END": (60.0, 30.0),
 }
 
 
-def read_config(path):
-    t = open(path, encoding="utf-8").read()
+def read_config(paths):
+    t = "\n".join(open(p, encoding="utf-8").read() for p in paths)
     v = {k: float(x) / 10.0 for k, x in re.findall(r"#define\s+ARM_(\w+?)\s+\(?(-?\d+)\)?", t)}
     return {
         "CATCH_PRE": (v["CATCH_PRE_PHI"], v["CATCH_PSI"]), "CATCH": (v["CATCH_PHI"], v["CATCH_PSI"]),
         "HOME": (v["HOME_PHI"], v["HOME_PSI"]), "SCAN": (v["SCAN_PHI"], v["SCAN_PSI"]),
+        "CARRY": (v["CARRY_PHI"], v["CARRY_PSI"]),
         "THROW_READY": (v["THROW_READY_PHI"], v["THROW_READY_PSI"]),
         "THROW_U": (v["THROW_READY_PHI"], v["THROW_PSI"]), "THROW_END": (v["THROW_PHI"], v["THROW_PSI"]),
     }
@@ -121,7 +122,7 @@ def rx(deg, c):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config")
+    ap.add_argument("--config", nargs="+", help="config.h と、機体ごとの robot_auto.h か robot_remote.h")
     ap.add_argument("--step", default=STEP)
     a = ap.parse_args()
     poses = read_config(a.config) if a.config else POSES
@@ -185,7 +186,7 @@ def main():
     ok = True
     print("\n姿勢")
     for k, (phi, psi) in poses.items():
-        wb = (k.startswith("THROW") and k != "THROW_END") or k == "SCAN"   # 見回す姿勢は、ボールを持ったまま見ることもある
+        wb = (k.startswith("THROW") and k != "THROW_END") or k in ("SCAN", "CARRY")   # 見回す姿勢は、ボールを持ったまま見ることもある
         b = bad(phi, psi, wb)
         zmin = pts(phi, psi)[:, 2].min()
         print(f"  {k:12s} φ={phi:6.1f} ψ={psi:6.1f}  {'当たらない' if not b else '当たる: ' + str(b[:3])}  いちばん低い所 {zmin:.1f}mm")
@@ -206,13 +207,15 @@ def main():
     P = poses
     moves = [("ホーム → 構え（つかむ）", P["HOME"], P["CATCH_PRE"], False),
              ("構え → つかむ（腕を下ろす）", P["CATCH_PRE"], P["CATCH"], False),
+             ("つかむ → 運ぶ（ボールあり）", P["CATCH"], P["CARRY"], True),
              ("つかむ → 構える（ボールあり）", P["CATCH"], P["THROW_READY"], True),
+             ("運ぶ → 構える（ボールあり）", P["CARRY"], P["THROW_READY"], True),
              ("構える → 先端を振る（ボールあり）", P["THROW_READY"], P["THROW_U"], True),
              ("先端を振る → 根元を振る（ボールあり）", P["THROW_U"], P["THROW_END"], True),
              ("投げたあと → 見回す", P["THROW_END"], P["SCAN"], False),
-             ("構える → 持ったまま見る（ボールあり）", P["THROW_READY"], P["SCAN"], True),
-             ("持ったまま見る → 構える（ボールあり）", P["SCAN"], P["THROW_READY"], True)]
-    for k in ("CATCH", "CATCH_PRE", "SCAN", "THROW_END", "THROW_READY"):   # ホーム: 腕を先に、次に吸着ユニット
+             ("運ぶ → 持ったまま見る（ボールあり）", P["CARRY"], P["SCAN"], True),
+             ("持ったまま見る → 運ぶ（ボールあり）", P["SCAN"], P["CARRY"], True)]
+    for k in ("CATCH", "CATCH_PRE", "SCAN", "THROW_END", "THROW_READY", "CARRY"):   # ホーム: 腕を先に、次に吸着ユニット
         mid = (P["HOME"][0], P[k][1])
         moves.append((f"{k} → ホーム（腕）", P[k], mid, k == "CATCH"))
         moves.append((f"{k} → ホーム（吸着ユニット）", mid, P["HOME"], k == "CATCH"))
@@ -221,6 +224,12 @@ def main():
         r = path(p0, p1, wb)
         print(f"  {label:34s} {'当たらない' if r is None else r}")
         ok &= r is None
+
+    # 投げるときは 2 つのサーボを同時に振る。どちらが速くても当たらないように、途中の角度の組み合わせを全部見る
+    a0, a1_ = P["THROW_READY"], P["THROW_END"]
+    ng = [(f, q) for f in np.linspace(a0[0], a1_[0], 14) for q in np.linspace(a0[1], a1_[1], 11) if bad(f, q, True)]
+    print(f"  投げる途中の、角度の組み合わせ全部          {'当たらない' if not ng else '当たる: ' + str(ng[:3])}")
+    ok &= not ng
 
     # つかみに行くとき、床のボールを横から押さないか
     bc = np.array(CATCH_BALL)

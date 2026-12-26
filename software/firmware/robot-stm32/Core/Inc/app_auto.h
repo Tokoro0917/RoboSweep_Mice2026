@@ -51,4 +51,8 @@ int auto_catch_retry_count(void);   /* つかみ損ねて、つかみ直した�
 int auto_catch_given_up(void);      /* つかめずにあきらめたボールの数 */
 int auto_found_rejected(void);      /* 見回しで見つけたが、近くで見るとなかったボールの数 */
 
+/* 練習（AUTO_PRACTICE が 1 のときだけ。make flash-catch）: Back を押して離すと出発、走行中はどのボタンでも止まる。
+ * auto_loop() の前に呼ぶ */
+void auto_practice_update(uint32_t now, uint8_t buttons);
+
 #endif /* INC_APP_AUTO_H_ */
