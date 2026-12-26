@@ -24,6 +24,11 @@
  * 壁の補正なしで L [mm] 進んで右へ y [mm] ずれたら、2 * y * TREAD_MM / (L * L) */
 #define WHEEL_DIFF              0.0f    /* まだ測っていない */
 
+/* スラロームの曲がり始めを、計算より遅らせる量 [mm] */
+#ifndef SLALOM_LATE_MM
+#define SLALOM_LATE_MM          0.0f    /* まだ測っていない */
+#endif
+
 /* ---- サーボの基準（合わせ方は docs/arm-tuning.md） ---- */
 #define ARM_LOWER_ZERO          850   /* φ = 0（腕が前に水平）のときのサーボ1 の角度。2026-12-24 に合わせた（真上 A1 = -50） */
 #define ARM_LOWER_SIGN          (-1)  /* 腕を上げるとサーボ1 の角度が減るなら -1（確認済み） */

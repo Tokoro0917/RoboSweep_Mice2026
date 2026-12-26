@@ -238,7 +238,7 @@
 #define SLALOM_TURN_ACCEL       1800.0f /* deg/s^2 */
 #define SLALOM_ANGLE_DEG        90.0f
 #define SLALOM_END_DEG          0.2f    /* 残りがこれ以下になったら曲がり終わり（1 パルスで約 0.3°） */
-#define SLALOM_IN_MM            86.8f
+#define SLALOM_IN_MM            (86.8f - SLALOM_LATE_MM)   /* SLALOM_LATE_MM は、実機に合わせて遅らせる量（robot_*.h） */
 #define SLALOM_OUT_MM           81.7f
 #define SLALOM_ARC_MM           (SLALOM_SPEED * (SLALOM_ANGLE_DEG / SLALOM_TURN_SPEED + SLALOM_TURN_SPEED / SLALOM_TURN_ACCEL))   /* 曲がる間に進む道のり */
 #define SLALOM_MAX_TURNS        3       /* これだけ続けて曲がったら、次の、前に壁がある曲がり角では止まって、壁に当てて位置を合わせる */

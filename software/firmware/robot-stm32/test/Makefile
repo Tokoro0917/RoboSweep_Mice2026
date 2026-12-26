@@ -7,7 +7,7 @@
 #   test_link:   drv_link.c（ESP32 とのやりとり）
 #   test_console: app_console.c（PC のシリアルターミナルからのコマンド）
 #   test_arm:    app_arm.c（アームの決まった動作。config.h の姿勢から作るサーボの角度と順番）
-CFLAGS = -std=gnu11 -Wall -Wextra -O0 -g -Istub -I. -I../Core/Inc
+CFLAGS = -std=gnu11 -Wall -Wextra -O0 -g -Istub -I. -I../Core/Inc -DSLALOM_LATE_MM=0.0f   # 模擬の機体は計算どおりに曲がる
 MOTION_SRCS = test_motion.c fake_hw.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 MAZE_SRCS = test_maze.c sim_maze.c ../Core/Src/maze.c
 # 自律機の壁センサの値（robot_auto.h）でテストする
