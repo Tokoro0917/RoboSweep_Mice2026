@@ -13,6 +13,7 @@ typedef enum {
 	MODE_STRAIGHT,
 	MODE_TURN,
 	MODE_DRIVE,
+	MODE_PATH,
 } motion_mode_t;
 
 /* 台形加速の設定 */
@@ -37,6 +38,12 @@ static volatile float drive_speed = 0.0f;
 static volatile float drive_accel = 0.0f;
 static volatile float drive_turn = 0.0f;
 static volatile float drive_turn_accel = 0.0f;
+
+/* MODE_PATH の道のり */
+static motion_seg_t path[MOTION_PATH_MAX];
+static volatile int path_n = 0, path_i = 0;
+static float path_speed, path_accel;
+static float path_angle0;   /* 今のスラロームを始めたときの角度 */
 
 /* 位置 */
 static int32_t prev_steps[STEPPER_COUNT];
@@ -150,6 +157,52 @@ static void output(float v, float w_deg, int use_wall) {
 	stepper_set_speed(STEPPER_RIGHT, right);
 }
 
+/* 道のりの path_i 番目を始める */
+static void path_begin(void) {
+	const motion_seg_t *g = &path[path_i];
+	if (g->turn != 0) {
+		path_angle0 = total_angle;
+		return;
+	}
+	profile.target = g->mm;
+	profile.start = total_distance;
+	profile.sign = 1.0f;
+	profile.max_speed = path_speed;
+	profile.end_speed = path_i + 1 < path_n ? SLALOM_SPEED : 0.0f;
+	profile.accel = path_accel;
+}
+
+static void path_step(void) {
+	const motion_seg_t *g = &path[path_i];
+	int done = 0;
+	if (g->turn == 0) {
+		speed = profile_step(&profile, speed, total_distance, MOTION_START_SPEED, &done);
+		turn_speed = 0.0f;
+	} else {
+		float rest = SLALOM_ANGLE_DEG - fabsf(total_angle - path_angle0);
+		float w = fabsf(turn_speed) + SLALOM_TURN_ACCEL * CONTROL_DT;
+		if (rest <= SLALOM_END_DEG) {
+			done = 1;
+			w = 0.0f;
+		} else {
+			w = fminf(w, fminf(SLALOM_TURN_SPEED, sqrtf(2.0f * SLALOM_TURN_ACCEL * rest)));
+		}
+		speed = SLALOM_SPEED;
+		turn_speed = w * (float)g->turn;
+	}
+	if (!done) {
+		return;
+	}
+	path_i++;
+	if (path_i < path_n) {
+		path_begin();
+	} else {
+		speed = 0.0f;
+		turn_speed = 0.0f;
+		mode = MODE_IDLE;
+	}
+}
+
 void motion_tick(void) {
 	int done = 0;
 	update_odometry();
@@ -194,10 +247,17 @@ void motion_tick(void) {
 		speed = ramp(speed, drive_speed, drive_accel, MOTION_START_SPEED);
 		turn_speed = ramp(turn_speed, drive_turn, drive_turn_accel, MOTION_TURN_START_SPEED);
 		break;
+
+	case MODE_PATH:
+		path_step();
+		break;
 	}
 
 	int use_wall = wall_on && speed > 0.0f && turn_speed == 0.0f;
 	if (mode == MODE_STRAIGHT && side_sees_post(total_distance - profile.start)) {
+		use_wall = 0;
+	}
+	if (mode == MODE_PATH && side_sees_post(path[path_i].phase + total_distance - profile.start)) {
 		use_wall = 0;
 	}
 	output(speed, turn_speed, use_wall);
@@ -246,6 +306,28 @@ void motion_turn(float angle, float max_speed, float accel) {
 	start_profile(MODE_TURN, angle, max_speed, 0.0f, accel, total_angle);
 }
 
+void motion_path(const motion_seg_t *segs, int n, float max_speed, float accel) {
+	if (n <= 0 || n > MOTION_PATH_MAX) {
+		return;
+	}
+	stepper_enable();
+	wall_control_reset();
+	__disable_irq();
+	for (int i = 0; i < n; i++) {
+		path[i] = segs[i];
+	}
+	path_n = n;
+	path_i = 0;
+	path_speed = max_speed;
+	path_accel = accel;
+	wall_on = 1;
+	speed = 0.0f;
+	turn_speed = 0.0f;
+	path_begin();
+	mode = MODE_PATH;
+	__enable_irq();
+}
+
 void motion_drive(float new_speed, float accel, float new_turn, float turn_accel,
 		int wall_control) {
 	if (new_speed != 0.0f || new_turn != 0.0f) {
@@ -277,7 +359,7 @@ void motion_stop(void) {
 }
 
 int motion_is_busy(void) {
-	return mode == MODE_STRAIGHT || mode == MODE_TURN;
+	return mode == MODE_STRAIGHT || mode == MODE_TURN || mode == MODE_PATH;
 }
 
 void motion_wait(void) {

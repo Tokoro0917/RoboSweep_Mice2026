@@ -239,6 +239,7 @@ static int cur_dir(void);
  * ずれたまま回ると、角（中心から約 70mm）が壁に当たる: turn_hit に、めり込んだ量の最大を残す
  */
 static double turn_hit;
+static double slalom_hit = -1e9, slalom_worst = -1e9;   /* 進みながら曲がるとき、機体の縁が壁や柱にめり込んだ量（負ならすき間） */
 static cell_t slip_cell;
 static int slipped;   /* つかんだあとに滑って、まだその区画にいる（2 面に当て終わるまでは直っていないので、この間の旋回は数えない） */
 static void contact(void) {
@@ -248,6 +249,21 @@ static void contact(void) {
 	double ox = fx - (x + 0.5) * CELL_MM, oy = fy - (y + 0.5) * CELL_MM;
 	const double face = CELL_MM / 2 - WALL_HALF_MM;
 	double err = fdeg - lround(fdeg / 90.0) * 90.0;
+	if (fabs(motion_turn_speed()) > 0 && fabs(motion_speed()) >= 1) {
+		double a = fdeg * M_PI / 180.0;
+		for (int i = 0; i <= 24; i++) for (int s = -1; s <= 1; s += 2) {
+			/* 機体の形: 後ろ 53mm から前 20mm までは幅 90mm、その先は前 65mm・幅 50mm へ細くなるとみなす */
+			double u = -BODY_REAR_MM + (BODY_REAR_MM + BODY_FRONT_MM) * i / 24.0;
+			double w = s * (u < 20 ? 45.0 : 45.0 - 20.0 * (u - 20) / (BODY_FRONT_MM - 20));
+			double px = fx + u * cos(a) - w * sin(a), py = fy + u * sin(a) + w * cos(a);
+			int cx = (int)floor(px / CELL_MM), cy = (int)floor(py / CELL_MM);
+			if (!in(cx, cy)) continue;
+			double qx = px - (cx + 0.5) * CELL_MM, qy = py - (cy + 0.5) * CELL_MM;
+			for (int k = 0; k < 4; k++) if (twall(cx, cy, k)) slalom_hit = fmax(slalom_hit, qx * DX[k] + qy * DY[k] - face);
+			slalom_hit = fmax(slalom_hit, fmin(fabs(qx), fabs(qy)) - face);   /* 柱 */
+		}
+		return;
+	}
 	if (fabs(motion_turn_speed()) > 0 && fabs(motion_speed()) < 1) {
 		if (fabs(err) > 25 && !slipped)
 			for (int k = 0; k < 4; k++)
@@ -432,6 +448,7 @@ static void reset_sim(void) {
 	throw_near = 0;
 	turn_hit = 0;
 	slip_open = 0;
+	slalom_hit = -1e9;
 	slipped = 0;
 	motion_init();
 	motion_reset_pose();
@@ -650,6 +667,8 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		if (stepper_is_enabled()) FAIL("迷路 %u: 終わったあとも、車輪のモーターに電流が流れている", seed);
 	}
 	/* 滑らせるとき: 壁のない区画でつかむと、次に壁に当てるまで直せないので、浅いこすり（15mm まで）は認める */
+	slalom_worst = fmax(slalom_worst, slalom_hit);
+	if (slalom_hit > 0) FAIL("迷路 %u: スラロームで、壁か柱に %.0fmm めり込んだ", seed, slalom_hit);
 	if (slip_open && (bad_throw || turn_hit > 15)) { open_total++; bad_throw = 0; turn_hit = 0; }
 	if (AUTO_ALIGN && turn_hit > (TEST_SLIP_MM > 0 ? 15 : 0)) FAIL("迷路 %u: 回るときに、角が壁に %.0fmm めり込んだ", seed, turn_hit);
 	if (moved_before_gate) FAIL("迷路 %u: ゲートが開く前に動いた", seed);
@@ -736,6 +755,7 @@ int main(void) {
 	if (open_total) printf("\n  壁のない区画でつかんで滑り、直せないまま当たったかずれた: %d", open_total);
 	if (open_total * 100 > TRIALS) FAIL("壁のない区画で滑ったあとの失敗が 1%% を超えた（%d）", open_total);
 	if (done && carry_ms) printf("\n  つかんでから投げ終わるまで: 平均 %.1f 秒", (double)carry_ms / done / 1000.0);
+	if (slalom_worst > -1e8) printf("\n  スラロームで、壁や柱とのすき間: 最小 %.0fmm", -slalom_worst);
 	if (run_ms) printf("\n  車輪に電流を流していた時間: %.0f%%", 100.0 * (double)on_ms / (double)run_ms);
 	printf("\n  つかむときの、吸い口とボールのずれ: 最大 %.1fmm", catch_err);
 	printf("\n");

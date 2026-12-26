@@ -141,8 +141,15 @@ static int aim_n;
 static int pull_step;         /* ST_PULL の何番目の動きか */
 static float pull_angle0;     /* 揺らし始めたときの motion_angle() */
 static int side_read;         /* 入っていく区画の横の壁を読んだ */
-static int run_cells;         /* 止まらずに進む区画の数 */
-static int run_done;          /* そのうち、もう中央を過ぎた数 */
+static int path_cells;        /* 止まらずに進む区画の数。2 以上なら motion_path() で走っている */
+static motion_seg_t path_segs[MOTION_PATH_MAX];
+static int path_n;
+static float ahead_from;      /* これだけ進んだあとのカメラの結果を、次の区画の確認に使う */
+static cell_t path_end;       /* 止まる区画と、そのときの向き */
+static dir_t path_dir;
+/* つかんだあと（または出発のとき）、壁に当てて位置を合わせた向き。1 = 横（右・左の壁）、2 = 縦（前・後ろの壁）、3 = 両方 */
+#define ALIGNED_BOTH    3
+static int aligned;
 
 static cell_t ball_cell(int i) {
 	return balls[i];
@@ -179,6 +186,7 @@ void auto_init(void) {
 		ball_done[i] = (AUTO_ROBOT_COUNT >= 2 && BALL_OWNER[i] != AUTO_ROBOT_ID);
 	}
 	next_cell = pos;
+	aligned = AUTO_ALIGN ? 0 : ALIGNED_BOTH;
 	temp_avoid_on = 0;
 	retry_at = 0;
 	catch_tries = 0;
@@ -339,23 +347,59 @@ static void look(dir_t d) {
 }
 
 /*
- * 今の向きへ、止まらずに続けて進める区画の数。速い走り方のときだけ 2 以上になる。
- * 通ったことがあって、次もまっすぐ進む区画（道順は、直前の plan() の maze_flood() の結果）は、止まらずに抜ける。
+ * 速い走り方で、通ったことのある区画が続くときの、止まらずに走る道のりを path_segs に作る。区画の数を返す。
+ * 道順は、直前の plan() の maze_flood() の結果。1 なら、今までどおり 1 区画だけ進む。
+ * つかんだあとは、腕の反動で傾いていることがあるので、壁に当てて合わせるまで（aligned が 0 の間）は 1 区画ずつ進む。
+ * 曲がり終わりの位置は、曲がる前の進む向きのずれがそのまま残るので、縦と横の両方を合わせるまではスラロームをせず、曲がる区画で止まる。
  */
-static int straight_run(void) {
+static int plan_path(void) {
 	cell_t c = maze_neighbor(pos, heading);
-	int n = 1;
-	if (!fast || AUTO_ROBOT_COUNT > 1 || !maze_visited(c)) {
+	dir_t h = heading;
+	float len = CELL_MM, phase = 0.0f;
+	int cells = 1, turns = 0;
+	path_n = 0;
+	ahead_from = FAST_AHEAD_FROM_MM;
+	if (!fast || !aligned || AUTO_ROBOT_COUNT > 1 || !maze_visited(c)) {
 		return 1;
 	}
-	while (maze_next_dir(c, heading) == (int)heading && maze_open(c, heading)) {
-		c = maze_neighbor(c, heading);
-		if (!maze_visited(c) || maze_avoided(c)) {
+	for (;;) {
+		int d = maze_next_dir(c, h);
+		if (d < 0 || d == (int)DIR_BACK(h) || !maze_open(c, (dir_t)d)) {
 			break;
 		}
-		n++;
+		cell_t next = maze_neighbor(c, (dir_t)d);
+		if (!maze_visited(next) || maze_avoided(next)) {
+			break;
+		}
+		if (d == (int)h) {
+			len += CELL_MM;
+		} else {
+			if (!SLALOM_ENABLE || aligned != ALIGNED_BOTH || turns >= SLALOM_HARD_TURNS || path_n + 3 > MOTION_PATH_MAX
+					|| (turns >= SLALOM_MAX_TURNS && maze_wall(c, h))) {
+				break;
+			}
+			path_segs[path_n++] = (motion_seg_t){ 0, len - SLALOM_IN_MM, phase };
+			path_segs[path_n++] = (motion_seg_t){ d == (int)DIR_LEFT(h) ? 1 : -1, 0.0f, 0.0f };
+			len = CELL_MM - SLALOM_OUT_MM;
+			phase = SLALOM_OUT_MM;
+			h = (dir_t)d;
+			turns++;
+		}
+		c = next;
+		cells++;
 	}
-	return n;
+	path_segs[path_n++] = (motion_seg_t){ 0, len, phase };
+	/* 止まる区画へ、まっすぐ 1 区画以上走って着くときだけ、走っている間に見た結果を使う */
+	ahead_from = 1.0e9f;
+	if (len >= CELL_MM) {
+		ahead_from = FAST_AHEAD_FROM_MM - CELL_MM + SLALOM_ARC_MM * (float)turns;
+		for (int i = 0; i < path_n; i++) {
+			ahead_from += path_segs[i].mm;
+		}
+	}
+	path_end = c;
+	path_dir = h;
+	return cells;
 }
 
 static void start_state(state_t s) {
@@ -369,9 +413,12 @@ static void start_state(state_t s) {
 		}
 		next_cell = n;
 		recentered = 0;
-		run_cells = straight_run();
-		run_done = 0;
-		motion_straight(CELL_MM * (float)run_cells, fast ? FAST_SPEED : AUTO_SPEED, 0, AUTO_ACCEL, 1);
+		path_cells = plan_path();
+		if (path_cells > 1) {
+			motion_path(path_segs, path_n, FAST_SPEED, AUTO_ACCEL);
+		} else {
+			motion_straight(CELL_MM, fast ? FAST_SPEED : AUTO_SPEED, 0, AUTO_ACCEL, 1);
+		}
 		ahead_frames = ahead_near = 0;
 		move_from = motion_distance();
 		side_read = 0;
@@ -934,11 +981,11 @@ void auto_loop(void) {
 		break;
 
 	case ST_MOVE:
-		if (!side_read && motion_distance() - move_from >= WALL_SIDE_READ_MM) {
+		if (path_cells <= 1 && !side_read && motion_distance() - move_from >= WALL_SIDE_READ_MM) {
 			sense_sides();
 			side_read = 1;
 		}
-		if (fast && motion_distance() - move_from >= FAST_AHEAD_FROM_MM) {
+		if (fast && motion_distance() - move_from >= ahead_from) {
 			link_ball_t b;
 			if (link_ball(&b) && b.seq != look_seq) {
 				look_seq = b.seq;
@@ -946,14 +993,14 @@ void auto_loop(void) {
 				ahead_near += b.found && b.cm < FAST_AHEAD_CM;
 			}
 		}
-		/* 止まらずに抜ける区画の中央を過ぎた（続けて進む区画は、どれも通ったことがあるので、横の壁は読み直さない） */
-		if (run_done < run_cells - 1 && motion_distance() - move_from >= CELL_MM * (float)(run_done + 1)) {
-			run_done++;
-			pos = next_cell;
-			next_cell = maze_neighbor(pos, heading);
-		}
 		if (!motion_is_busy()) {
-			pos = next_cell;
+			if (path_cells > 1) {
+				pos = path_end;
+				heading = path_dir;
+			} else {
+				pos = next_cell;
+			}
+			next_cell = pos;
 			t0 = now;
 			state = ST_SETTLE;
 		}
@@ -996,6 +1043,7 @@ void auto_loop(void) {
 
 	case ST_APPROACH:
 		if (!motion_is_busy() && arm_catch()) {
+			aligned = AUTO_ALIGN ? 0 : ALIGNED_BOTH;   /* 腕の反動で傾くことがある */
 			state = ST_CATCH;
 		}
 		break;
@@ -1347,6 +1395,9 @@ void auto_loop(void) {
 			start_state(ST_ALIGN_START);
 			break;
 		}
+		if (align_back || v >= ALIGN_OK_LEFT) {
+			aligned |= 1 << ((int)heading & 1);
+		}
 		align_back = 0;
 		align_tries = 0;
 		if (align_next >= 0) {
@@ -1372,6 +1423,7 @@ void auto_loop(void) {
 		if (motion_is_busy()) {
 			t0 = now;
 		} else if (now - t0 >= AUTO_SETTLE_MS) {
+			aligned = ALIGNED_BOTH;   /* 横は、人が区画の真ん中に置いている */
 			sense_front();
 			next_ball();
 		}

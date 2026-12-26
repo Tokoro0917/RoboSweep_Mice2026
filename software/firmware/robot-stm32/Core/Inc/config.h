@@ -223,6 +223,24 @@
 #define FAST_AHEAD_FRAMES       4       /* 走っている間に、この枚数以上見えていれば信用する */
 #define FAST_AHEAD_CM           45      /* これより近くに何か見えたら、省かずに見直す */
 
+/*
+ * スラローム（速い走り方で、通ったことのある区画を、止まらずに曲がる）
+ * 区画の中央の SLALOM_IN_MM 手前で曲がり始め、曲がった向きの SLALOM_OUT_MM 先で曲がり終わる（下の速さと加速で模擬した値）。
+ * 実機の合わせ方: 曲がったあと、曲がる前の向きで見て奥にずれるなら IN を増やす（早く曲がり始める）。
+ * 曲がったあとに進みすぎて止まるなら OUT を増やす。どちらも 90 より小さくする
+ */
+#define SLALOM_ENABLE           1
+#define SLALOM_SPEED            250.0f  /* mm/s */
+#define SLALOM_TURN_SPEED       200.0f  /* deg/s。内側の車輪は約 100mm/s になる */
+#define SLALOM_TURN_ACCEL       1800.0f /* deg/s^2 */
+#define SLALOM_ANGLE_DEG        90.0f
+#define SLALOM_END_DEG          0.2f    /* 残りがこれ以下になったら曲がり終わり（1 パルスで約 0.3°） */
+#define SLALOM_IN_MM            86.8f
+#define SLALOM_OUT_MM           81.7f
+#define SLALOM_ARC_MM           (SLALOM_SPEED * (SLALOM_ANGLE_DEG / SLALOM_TURN_SPEED + SLALOM_TURN_SPEED / SLALOM_TURN_ACCEL))   /* 曲がる間に進む道のり */
+#define SLALOM_MAX_TURNS        3       /* これだけ続けて曲がったら、次の、前に壁がある曲がり角では止まって、壁に当てて位置を合わせる */
+#define SLALOM_HARD_TURNS       6       /* 前に壁がなくても、これだけ曲がったら止まる */
+
 #define AUTO_REST_MS            60    /* 止まってカメラで見る間、これだけたったら車輪の電流を切る（熱と電池のため）。次に動くときに自動で入る */
 #define AUTO_START_DELAY_MS     3000  /* 本体のスイッチを離してから動き出すまで（手を離す時間） */
 #define AUTO_SEARCH_LOOK_MS     400   /* 初めて入る区画の前で、カメラの結果を集める時間（AUTO_SCAN_SETTLE_MS 待ってから） */
