@@ -53,9 +53,10 @@ int auto_found_rejected(void);      /* 見回しで見つけたが、近くで�
 
 /* 練習（AUTO_PRACTICE が 1 のときだけ。make flash-catch）: 本体のスイッチを押して離すと 3 秒後に出発、走行中に押すと止まる。
  * pressed は switch_pressed() の値。S5 で始めると速い走り方（FAST_*）、S6 で始めると今までの走り方。
+ * 前に壁（大会のスタートゲート）があれば、3 秒たっても、なくなるまで待ってから出発する。
  * auto_loop() の前に呼ぶ */
 void auto_practice_update(uint32_t now, int pressed);
-/* スイッチを離してから、動き出すまでの間なら 1（LED 用） */
+/* スイッチを離したあと: 前に壁がなければ 1（AUTO_START_DELAY_MS 後に出発）、ゲートが開くのを待っていれば 2（LED 用） */
 int auto_practice_is_counting(void);
 
 #endif /* INC_APP_AUTO_H_ */

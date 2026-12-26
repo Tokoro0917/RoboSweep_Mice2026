@@ -173,7 +173,8 @@ static void update_leds(uint32_t now) {
 	switch (auto_status()) {
 	case AUTO_WAIT_GATE:
 #if AUTO_PRACTICE
-		led_set(LED_2, !auto_practice_is_counting() || (now % 200) < 100);   /* 動き出すまでの間は点滅 */
+		/* 押す前: 点灯。動き出すまでの間: 速い点滅。ゲートが開くのを待つ間: ゆっくり点滅 */
+		led_set(LED_2, auto_practice_is_counting() == 0 || (auto_practice_is_counting() == 1 ? (now % 200) < 100 : (now % 1000) < 500));
 #else
 		led_set(LED_2, 1);
 #endif

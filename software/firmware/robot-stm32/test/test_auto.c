@@ -28,6 +28,14 @@
 #define TEST_SWITCH SWITCH_S6   /* S5 = 速い走り方 */
 #endif
 #define GATE_OPEN_MS 2000
+/* TEST_GATE: 大会と同じく、スイッチを押したときに前がゲートで塞がれていて、あとで開く。途中で一瞬だけ見えなくなる */
+#ifdef TEST_GATE
+#define GATE_SHUT(t) ((t) < 9000 && !((t) >= 6000 && (t) < 6150))
+#define GATE_GO_MS 9000
+#else
+#define GATE_SHUT(t) ((t) < GATE_OPEN_MS)
+#define GATE_GO_MS GATE_OPEN_MS
+#endif
 #define TIME_LIMIT_MS ((PRACTICE_SEARCH ? 30 : 10) * 60 * 1000)
 
 static int failures = 0;
@@ -441,7 +449,7 @@ static void set_ir(void) {
 	fake_ir[IR_LEFT] = side_l ? (int32_t)(vl < 0 ? 0 : vl) : 0;
 	fake_ir[IR_RIGHT] = side_r ? (int32_t)(vr < 0 ? 0 : vr) : 0;
 	int front = twall(x, y, d) || is_peer_f;
-	if (now_ms < GATE_OPEN_MS && x == AUTO_START_X && y == AUTO_START_Y && d == AUTO_START_DIR) front = 1;   /* ゲート */
+	if (GATE_SHUT(now_ms) && x == AUTO_START_X && y == AUTO_START_Y && d == AUTO_START_DIR) front = 1;   /* ゲート */
 	/* 前の値は、実測の表（IR_FRONT_TABLE）から作る */
 	double to_center = -((fx - cx) * DX[d] + (fy - cy) * DY[d]);   /* 中央まであと何 mm か */
 	/* 傾いていると、左右で壁までの距離が変わる（センサは中心から FRONT_SIDE_MM 横） */
@@ -576,6 +584,7 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	make_maze46(seed);
 #elif defined(TEST_FIELD_H)
 	make_field(seed);
+	sim_open(AUTO_START_X, AUTO_START_Y, AUTO_START_DIR);   /* スタートの前はゲートで、開けば必ず通れる */
 #else
 	make_maze(seed, 6);   /* AUTO_BALLS（x < 6）が自分の陣地に入るようにする */
 	sim_open(AUTO_START_X, AUTO_START_Y, AUTO_START_DIR);   /* ゲートの先は通れる */
@@ -624,6 +633,11 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 	slip_pending = 0;
 	auto_init();
 	int px = AUTO_START_X, py = AUTO_START_Y;
+#ifdef TEST_GATE
+	int gate_moved = 0;
+	base_y -= 31;   /* 後ろの壁に付けて置く */
+	set_ir();
+#endif
 	int moved_before_gate = 0, moved_before_home = 0, pushed_noted = 0;
 	for (now_ms = 1; now_ms < TIME_LIMIT_MS; now_ms++) {
 		if (slip_pending) {
@@ -653,7 +667,13 @@ static void run_trial(unsigned seed, int *done, int64_t *total_ms) {
 		hist_x[now_ms % HIST_N] = fx; hist_y[now_ms % HIST_N] = fy; hist_deg[now_ms % HIST_N] = fdeg;
 		int x = cur_cell_x(), y = cur_cell_y();
 		int moving = fabs(motion_speed()) > 0 || fabs(motion_turn_speed()) > 0;
-		if (now_ms < GATE_OPEN_MS && moving) moved_before_gate = 1;
+		if (now_ms < GATE_GO_MS && moving) moved_before_gate = 1;
+#ifdef TEST_GATE
+		if (moving && !gate_moved) {
+			gate_moved = 1;
+			if (now_ms > GATE_GO_MS + 500) FAIL("迷路 %u: ゲートが開いてから動くまで %u ms", seed, (unsigned)(now_ms - GATE_GO_MS));
+		}
+#endif
 		if (moving && (!homed || now_ms < arm_until_home)) moved_before_home = 1;
 		if (x != px || y != py) {
 			int d = -1;

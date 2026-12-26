@@ -1259,7 +1259,16 @@ void auto_loop(void) {
 		if (motion_is_busy()) {
 			throw_at = now;
 			if (throw_step == 1 && !side_read && motion_distance() - move_from >= WALL_SIDE_READ_MM) {
-				sense_sides();   /* 投げたあと、先の区画の横の壁でも合わせられるように */
+				/*
+				 * 投げたあと、先の区画の横の壁でも合わせられるように。つかんだときの滑りで傾いていると、壁があっても
+				 * 見えないことがあるので、「ある」だけを書く（分からない側は、行くときに向いて確かめる）
+				 */
+				if (wall_left()) {
+					note_wall(next_cell, DIR_LEFT(heading), 1);
+				}
+				if (wall_right()) {
+					note_wall(next_cell, DIR_RIGHT(heading), 1);
+				}
 				side_read = 1;
 			}
 			break;
@@ -1598,8 +1607,10 @@ static int practice_n;          /* 記録した数（消したものも数える
 static int practice_prev = -1;
 static uint32_t practice_report_at;
 static int practice_abort;      /* 1 = 腕の動きが終わるのを待って、始めの状態に戻す */
-/* 出発を待つ間のスイッチ: 0 = 離すのを待つ、1 = 押すのを待つ、2 = 押したあと離すのを待つ、3 = AUTO_START_DELAY_MS 待っている */
+/* 出発を待つ間のスイッチ: 0 = 離すのを待つ、1 = 押すのを待つ、2 = 押したあと離すのを待つ、3 = AUTO_START_DELAY_MS 待っている、
+ * 4 = 前にゲートがある。なくなるのを待っている（大会） */
 static int practice_start;
+static uint32_t gate_last;       /* 最後にゲートが見えた時刻 */
 static uint32_t practice_released;
 
 static void practice_record(uint32_t now) {
@@ -1638,11 +1649,22 @@ static void practice_report(void) {
 	printf("practice end n=%d\r\n", practice_n);
 }
 
-/* main ループから auto_loop() の前に呼ぶ */
-int auto_practice_is_counting(void) {
-	return practice_start == 3;
+/*
+ * 前にゲート（壁）があるか。後ろの壁に付けて置くと約 30mm 手前から見るので、遠くても分かる値で見る。
+ * 閉じている: 左右とも見える。開いた: 左右とも見えない（片方だけのときは、まだ開いていないとみなす）
+ */
+static int gate_closed(void) {
+	return ir_get_median(IR_FRONT_LEFT) >= ALIGN_FAR_LEFT && ir_get_median(IR_FRONT_RIGHT) >= ALIGN_FAR_RIGHT;
+}
+static int gate_open(void) {
+	return ir_get_median(IR_FRONT_LEFT) < ALIGN_FAR_LEFT && ir_get_median(IR_FRONT_RIGHT) < ALIGN_FAR_RIGHT;
 }
 
+int auto_practice_is_counting(void) {
+	return practice_start == 3 ? 1 : (practice_start == 4 ? 2 : 0);
+}
+
+/* main ループから auto_loop() の前に呼ぶ */
 void auto_practice_update(uint32_t now, int pressed) {
 	if (practice_abort) {
 		if (!arm_is_busy()) {
@@ -1661,9 +1683,17 @@ void auto_practice_update(uint32_t now, int pressed) {
 			practice_abort = 1;
 			return;
 		}
-	} else if (practice_start == 3) {
+	} else if (practice_start >= 3) {
+		if (practice_start == 3 && gate_closed()) {
+			practice_start = 4;   /* 待っている間にゲートが閉まったときも、開くのを待つ */
+		}
+		if (!gate_open()) {
+			gate_last = now;
+		}
 		if (pressed) {
 			practice_start = 0;   /* 動き出す前にもう一度押したら、取りやめる */
+		} else if (practice_start == 4 && now - gate_last < AUTO_GATE_OPEN_MS) {
+			/* ゲートが開くのを待つ */
 		} else if (now - practice_released >= AUTO_START_DELAY_MS && !arm_is_busy()) {
 			practice_start = 0;
 			practice_n = 0;
@@ -1683,7 +1713,8 @@ void auto_practice_update(uint32_t now, int pressed) {
 		practice_start = 1;
 	}
 	int stopped = state == ST_WAIT_GATE || state == ST_DONE || state == ST_STUCK;
-	if (stopped && practice_n > 0 && now - practice_report_at >= PRACTICE_REPORT_MS) {
+	/* 書き出しは約 3 秒止まるので、出発を待っている間はしない */
+	if (stopped && practice_start < 2 && practice_n > 0 && now - practice_report_at >= PRACTICE_REPORT_MS) {
 		practice_report_at = now;
 		practice_report();
 	}

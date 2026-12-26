@@ -15,7 +15,7 @@ AUTO_DEFS = -DROBOT_MODE=1
 AUTO_SRCS = test_auto.c sim_maze.c fake_hw.c ../Core/Src/app_auto.c ../Core/Src/maze.c ../Core/Src/ctl_motion.c ../Core/Src/ctl_wall.c
 EXPLORE_SRCS = test_explore.c sim_maze.c ../Core/Src/app_explore.c ../Core/Src/ctl_search.c ../Core/Src/maze.c
 
-all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46 test_auto_search168 test_auto_search168_fast test_auto_search46_fast test_auto_search46_multi test_auto_search168_multi
+all: test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46 test_auto_search168 test_auto_search168_fast test_auto_search46_fast test_auto_search46_multi test_auto_search168_multi test_auto_gate
 	./test_ir
 	./test_arm
 	./test_explore
@@ -38,6 +38,7 @@ all: test_ir test_arm test_explore test_console test_link test_motion test_maze 
 	./test_auto_search46_fast
 	./test_auto_search46_multi
 	./test_auto_search168_multi
+	./test_auto_gate
 
 test_motion: $(MOTION_SRCS)
 	$(CC) $(CFLAGS) $(MOTION_SRCS) -lm -o $@
@@ -112,6 +113,10 @@ test_auto_search46_multi: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h
 test_auto_search168_multi: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) $(AUTO_DEFS) -DTEST_SWITCH=SWITCH_S5 -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_BALL_OFF=30 -DTEST_SLIP_DEG=16 -DTEST_SLIP_MM=10 -DTEST_THROW_SLIP_DEG=16 -DTEST_THROW_SLIP_MM=20 -DTEST_EXTRA_BALLS=3 -DPRACTICE_ENEMY_Y=8 -DTEST_FIELD_H=8 $(AUTO_SRCS) -lm -o $@
 
+# 大会と同じく、スタートのとき前がゲートで塞がれている: 開くまで動かず、開いたらすぐ出発する
+test_auto_gate: $(AUTO_SRCS) ../Core/Inc/maze.h ../Core/Inc/app_auto.h ../Core/Inc/config.h
+	$(CC) $(CFLAGS) $(AUTO_DEFS) -DTEST_GATE -DTEST_SWITCH=SWITCH_S5 -DAUTO_PRACTICE=1 -DPRACTICE_SEARCH=1 -DTEST_EXTRA_BALLS=1 -DTEST_BALL_OFF=30 -DPRACTICE_ENEMY_Y=5 -DTEST_MAZE46 $(AUTO_SRCS) -lm -o $@
+
 test_arm: test_arm.c ../Core/Src/app_arm.c ../Core/Inc/app_arm.h ../Core/Inc/config.h
 	$(CC) $(CFLAGS) test_arm.c ../Core/Src/app_arm.c -o $@
 
@@ -119,5 +124,5 @@ test_console: test_console.c ../Core/Src/app_console.c ../Core/Inc/app_console.h
 	$(CC) $(CFLAGS) test_console.c ../Core/Src/app_console.c -o $@
 
 clean:
-	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46 test_auto_search168 test_auto_search168_fast test_auto_search46_fast test_auto_search46_multi test_auto_search168_multi
+	rm -f *.exe test_ir test_arm test_explore test_console test_link test_motion test_maze test_auto test_auto_mid test_auto_2nd test_auto_peer test_auto_scan test_auto_catch test_auto_practice test_auto_practice_throw test_auto_search test_auto_search46 test_auto_search168 test_auto_search168_fast test_auto_search46_fast test_auto_search46_multi test_auto_search168_multi test_auto_gate
 .PHONY: all clean
